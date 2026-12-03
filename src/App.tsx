@@ -1,122 +1,131 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { Action, Mode, Space } from "../shared/types.ts";
+import { httpApi, type Api, type Connection } from "./api.ts";
+import { AddSpaceDialog } from "./components/AddSpaceDialog.tsx";
+import { ConfirmDialog } from "./components/ConfirmDialog.tsx";
+import { SpaceCard } from "./components/SpaceCard.tsx";
+import { TopBar } from "./components/TopBar.tsx";
 
-function App() {
-  const [count, setCount] = useState(0)
+type Message = { kind: "error" | "aviso"; text: string };
+
+export default function App({ api = httpApi }: { api?: Api }) {
+  const [spaces, setSpaces] = useState<Space[]>([]);
+  const [mode, setMode] = useState<Mode>("solo-uno");
+  const [chosenId, setSelectedId] = useState<string>();
+  const [adding, setAdding] = useState(false);
+  const [deleting, setDeleting] = useState<Space>();
+  const [busy, setBusy] = useState<Record<string, boolean>>({});
+  const [messages, setMessages] = useState<Record<string, Message | undefined>>({});
+  const [connected, setConnected] = useState(true);
+  const conn = useRef<Connection>(undefined);
+
+  const say = (id: string, m?: Message) => setMessages((x) => ({ ...x, [id]: m }));
+
+  useEffect(() => {
+    api.listSpaces().then(setSpaces).catch(() => {});
+    conn.current = api.connect({
+      onSpaces: setSpaces,
+      onStatus: setConnected,
+      onResult: (r) => {
+        for (const x of r.results) if (!x.ok && x.error) say(x.id, { kind: "error", text: x.error });
+      },
+    });
+    return () => conn.current?.close();
+  }, [api]);
+
+  // Si la selección desaparece, pasa al primer encendido (o al primero).
+  const selectedId = spaces.some((s) => s.id === chosenId)
+    ? chosenId
+    : (spaces.find((s) => s.status === "encendido")?.id ?? spaces[0]?.id);
+
+  const selectedRef = useRef(selectedId);
+  const modeRef = useRef(mode);
+  useEffect(() => {
+    selectedRef.current = selectedId;
+    modeRef.current = mode;
+  }, [selectedId, mode]);
+
+  const sendAction = useCallback((a: Action, forId?: string) => {
+    conn.current?.sendAction(a, modeRef.current, forId ?? selectedRef.current);
+  }, []);
+
+  const run = async (id: string, fn: () => Promise<{ warning?: string } | void>) => {
+    setBusy((b) => ({ ...b, [id]: true }));
+    say(id, undefined);
+    try {
+      const r = await fn();
+      if (r && r.warning) say(id, { kind: "aviso", text: r.warning });
+    } catch (e) {
+      say(id, { kind: "error", text: (e as Error).message });
+    } finally {
+      setBusy((b) => ({ ...b, [id]: false }));
+    }
+  };
+
+  const nextName = useMemo(() => {
+    let n = spaces.length + 1;
+    while (spaces.some((s) => s.name === `Espacio ${n}`)) n++;
+    return `Espacio ${n}`;
+  }, [spaces]);
+
+  const on = spaces.filter((s) => s.status === "encendido");
+  const selected = spaces.find((s) => s.id === selectedId);
+  const targetsLabel =
+    mode === "todos" ? `todos los encendidos (${on.length})` : selected ? `«${selected.name}»` : "el espacio seleccionado";
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
+    <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+      <TopBar
+        mode={mode}
+        onMode={setMode}
+        onAdd={() => setAdding(true)}
+        onSendText={(t) => sendAction({ kind: "text", text: t })}
+        onKey={(k) => sendAction({ kind: "key", key: k })}
+        targetsLabel={targetsLabel}
+        connected={connected}
+      />
 
-      <div className="ticks"></div>
+      <main className="flex flex-wrap items-start gap-4 p-4">
+        {spaces.length === 0 && <p className="text-sm text-slate-500">No hay espacios. Pulsa «+ Añadir espacio» para crear uno.</p>}
+        {spaces.map((s) => (
+          <SpaceCard
+            key={s.id}
+            space={s}
+            mode={mode}
+            selected={s.id === selectedId}
+            busy={!!busy[s.id]}
+            message={messages[s.id]}
+            onSelect={() => setSelectedId(s.id)}
+            onStart={() => run(s.id, () => api.startSpace(s.id))}
+            onStop={() => run(s.id, () => api.stopSpace(s.id))}
+            onDelete={() => setDeleting(s)}
+            onAction={(a) => sendAction(a, mode === "solo-uno" ? s.id : undefined)}
+          />
+        ))}
+      </main>
 
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+      {adding && (
+        <AddSpaceDialog
+          defaultName={nextName}
+          onCancel={() => setAdding(false)}
+          onCreate={async (name, t) => {
+            const s = await api.createSpace(name, t);
+            setSpaces((x) => (x.some((y) => y.id === s.id) ? x : [...x, s]));
+            setAdding(false);
+          }}
+        />
+      )}
+      {deleting && (
+        <ConfirmDialog
+          spaceName={deleting.name}
+          onCancel={() => setDeleting(undefined)}
+          onConfirm={async () => {
+            await api.deleteSpace(deleting.id);
+            setSpaces((x) => x.filter((y) => y.id !== deleting.id));
+            setDeleting(undefined);
+          }}
+        />
+      )}
+    </div>
+  );
 }
-
-export default App
