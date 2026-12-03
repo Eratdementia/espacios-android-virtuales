@@ -66,7 +66,8 @@ export default function App({ api = httpApi }: { api?: Api }) {
 
   const update = async (id: string, patch: SpacePatch) => {
     const s = await api.updateSpace(id, patch);
-    setSpaces((x) => x.map((y) => (y.id === s.id ? s : y)));
+    // Solo lo editado: el estado en vivo (status, serial) llega por WebSocket y puede ser más nuevo.
+    setSpaces((x) => x.map((y) => (y.id === s.id ? { ...y, name: s.name, color: s.color, width: s.width } : y)));
   };
 
   const nextName = useMemo(() => {

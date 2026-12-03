@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "../src/App.tsx";
 import type { Api } from "../src/api.ts";
@@ -192,5 +192,29 @@ describe("Editar espacio", () => {
     fireEvent.pointerUp(handle, { clientX: 100, pointerId: 1 });
     expect(api.updateSpace).toHaveBeenCalledTimes(1);
     expect(api.updateSpace).toHaveBeenCalledWith("a", { width: 388 });
+  });
+
+  it("el asa parte del ancho visible, no del guardado", async () => {
+    const api = fakeApi([{ ...one[0], width: 900 }]);
+    render(<App api={api} />);
+    const art = await screen.findByRole("article", { name: "Espacio 1" });
+    art.getBoundingClientRect = () => ({ width: 300, height: 500, x: 0, y: 0, top: 0, left: 0, right: 300, bottom: 500, toJSON() {} }) as DOMRect;
+    const handle = screen.getByRole("separator", { name: "Cambiar tamaño" });
+    fireEvent.pointerDown(handle, { clientX: 500, pointerId: 1 });
+    fireEvent.pointerMove(handle, { clientX: 400, pointerId: 1 });
+    fireEvent.pointerUp(handle, { clientX: 400, pointerId: 1 });
+    expect(api.updateSpace).toHaveBeenCalledWith("a", { width: 200 });
+  });
+
+  it("la respuesta del PATCH no pisa un estado más nuevo", async () => {
+    const api = fakeApi(one); // updateSpace responde con status "apagado"
+    const u = userEvent.setup();
+    render(<App api={api} />);
+    await screen.findByText("Espacio 1");
+    act(() => api.push([{ ...one[0], status: "encendiendo" }]));
+    await u.click(screen.getByRole("button", { name: "Editar «Espacio 1»" }));
+    await u.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Guardar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByText("Encendiendo…")).toBeInTheDocument();
   });
 });

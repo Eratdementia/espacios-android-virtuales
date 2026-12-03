@@ -49,9 +49,12 @@ export function SpaceCard({
 
   const onDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
-    drag.current = { x: e.clientX, w: width, pointer: e.pointerId };
+    // Parte del ancho que se ve (max-w-full puede achicar la tarjeta), no del guardado.
+    const seen = e.currentTarget.parentElement?.getBoundingClientRect().width;
+    const w = clamp(seen && seen > 0 ? seen : width);
+    drag.current = { x: e.clientX, w, pointer: e.pointerId };
     e.currentTarget.setPointerCapture?.(e.pointerId);
-    setDragWidth(width);
+    setDragWidth(w);
   };
   const onMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const d = drag.current;
