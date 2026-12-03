@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import WebSocket from "ws";
-import { createApp, isAllowedOrigin } from "../server/http.ts";
+import { createApp, isAllowedOrigin, type VideoSource } from "../server/http.ts";
 import type { Space } from "../shared/types.ts";
 
 function fakeManager() {
@@ -28,9 +28,11 @@ function fakeManager() {
 let server: Server;
 let port: number;
 let mgr: ReturnType<typeof fakeManager>;
+let source: VideoSource | undefined;
 beforeEach(async () => {
   mgr = fakeManager();
-  server = createApp({ manager: mgr, sessionFor: () => undefined, staticDir: undefined, allowedPorts: () => [port, 5173] });
+  source = undefined;
+  server = createApp({ manager: mgr, sessionFor: () => source, staticDir: undefined, allowedPorts: () => [port, 5173] });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   port = (server.address() as AddressInfo).port;
 });
@@ -112,5 +114,25 @@ describe("WebSocket", () => {
     const msg = await new Promise<string>((r) => ws.on("message", (d) => r(String(d))));
     expect(JSON.parse(msg)).toMatchObject({ type: "spaces", spaces: [{ id: "a" }] });
     ws.close();
+  });
+});
+
+describe("WebSocket de video", () => {
+  it("si la sesión de video termina, se cierra el WebSocket para que el navegador se reconecte", async () => {
+    let emit!: (p: Parameters<Parameters<VideoSource["subscribe"]>[0]>[0]) => void;
+    source = {
+      send: async () => {},
+      subscribe(l) {
+        emit = l;
+        l({ type: "info", info: { codec: "h264", width: 720, height: 1600 } });
+        return () => {};
+      },
+    };
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/video/a`, { origin: url("") });
+    await new Promise((r) => ws.on("message", r));
+    const closed = new Promise((r) => ws.on("close", r));
+    emit({ type: "end" });
+    await closed;
+    expect(ws.readyState).toBe(WebSocket.CLOSED);
   });
 });

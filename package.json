@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc -b",
-    "server": "tsx server/main.ts"
+    "server": "tsx server/main.ts",
+    "start": "npm run build && tsx server/main.ts"
   },
   "dependencies": {
     "@yume-chan/scrcpy": "^2.3.0",

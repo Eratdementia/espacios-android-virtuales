@@ -111,4 +111,19 @@ describe("App", () => {
     api.push([{ ...one[0], status: "error", error: "Se cerró de forma inesperada." }]);
     expect(await screen.findByText("Se cerró de forma inesperada.")).toBeInTheDocument();
   });
+
+  it("Escape cierra los diálogos aunque el foco haya salido de ellos", async () => {
+    const api = fakeApi(one);
+    const u = userEvent.setup();
+    render(<App api={api} />);
+    await u.click(await screen.findByRole("button", { name: "+ Añadir espacio" }));
+    (document.activeElement as HTMLElement | null)?.blur();
+    await u.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await u.click(screen.getByRole("button", { name: "Eliminar" }));
+    (document.activeElement as HTMLElement | null)?.blur();
+    await u.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(api.deleteSpace).not.toHaveBeenCalled();
+  });
 });

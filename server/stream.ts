@@ -14,7 +14,7 @@ const REMOTE_JAR = "/data/local/tmp/espacios-scrcpy-server.jar";
 const INJECT_FAIL = /Could not inject char/;
 
 export interface VideoInfo { width: number; height: number; codec: string }
-type Listener = (p: VideoPacket | { type: "info"; info: VideoInfo }) => void;
+type Listener = (p: VideoPacket | { type: "info"; info: VideoInfo } | { type: "end" }) => void;
 
 /** Una conexión scrcpy con un emulador: video H.264 hacia el navegador y control hacia Android. */
 export class ScrcpySession implements Controller {
@@ -24,11 +24,14 @@ export class ScrcpySession implements Controller {
   private port?: number;
   private parser = new FrameParser();
   private lastConfig?: Uint8Array;
+  private gotFrame = false; // la captura ya empezó
   private listeners = new Set<Listener>();
   private queue: Promise<void> = Promise.resolve();
   private injectFailures = 0;
   private clipSeq = 1n;
   private closed = false;
+  private logTail: string[] = [];
+  closeReason = "";
   info?: VideoInfo;
   onClose?: () => void;
 
@@ -62,19 +65,20 @@ export class ScrcpySession implements Controller {
     );
     const onLog = (d: Buffer) => {
       const s = d.toString();
+      this.logTail = [...this.logTail, ...s.split("\n").filter((l) => l.trim())].slice(-6);
       const n = s.split("\n").filter((l) => INJECT_FAIL.test(l)).length;
       this.injectFailures += n;
     };
     this.proc.stdout?.on("data", onLog);
     this.proc.stderr?.on("data", onLog);
-    this.proc.on("exit", () => this.close());
+    this.proc.on("exit", (code) => this.close(`scrcpy terminó (código ${code})`));
 
     this.video = await this.connectWithRetry();
     this.video.on("data", (chunk) => this.onVideo(chunk as Buffer));
-    this.video.on("close", () => this.close());
+    this.video.on("close", () => this.close("se cerró el video"));
     this.control = await this.connectWithRetry(false);
     this.control.on("data", () => {}); // mensajes del dispositivo (portapapeles): se ignoran
-    this.control.on("close", () => this.close());
+    this.control.on("close", () => this.close("se cerró el control"));
   }
 
   /** Con túnel directo, adb acepta y cierra hasta que el servidor escucha: se reintenta. */
@@ -121,6 +125,7 @@ export class ScrcpySession implements Controller {
           }
         } catch { /* configuración no reconocida: se conserva el tamaño anterior */ }
       }
+      if (p.type === "data") this.gotFrame = true;
       this.emit(p);
     }
   }
@@ -134,7 +139,9 @@ export class ScrcpySession implements Controller {
     this.listeners.add(l);
     if (this.info) l({ type: "info", info: this.info });
     if (this.lastConfig) l({ type: "config", data: this.lastConfig });
-    this.write(encodeResetVideo()).catch(() => {});
+    // scrcpy 3.3.3 se cae (NullPointerException) si se reinicia antes de que empiece la captura;
+    // en ese caso el primer fotograma completo llegará solo.
+    if (this.gotFrame) this.write(encodeResetVideo()).catch(() => {});
     return () => this.listeners.delete(l);
   }
 
@@ -182,13 +189,15 @@ export class ScrcpySession implements Controller {
     await flush();
   }
 
-  close() {
+  close(reason = "cerrada por el panel") {
     if (this.closed) return;
     this.closed = true;
+    this.closeReason = `${reason}${this.logTail.length ? " | " + this.logTail.join(" / ") : ""}`;
     this.video?.destroy();
     this.control?.destroy();
     this.proc?.kill();
     if (this.port) this.exec(this.tools.adb, ["-s", this.serial, "forward", "--remove", `tcp:${this.port}`]).catch(() => {});
+    this.emit({ type: "end" });
     this.listeners.clear();
     this.onClose?.();
   }
@@ -198,19 +207,35 @@ export class ScrcpySession implements Controller {
   }
 }
 
-/** Una sesión por espacio encendido; se abre al encender y se cierra al apagar. */
+/** Lo que Sessions necesita de una sesión (permite probarla sin dispositivo). */
+export interface SessionLike {
+  start(): Promise<void>;
+  close(reason?: string): void;
+  onClose?: () => void;
+  readonly isClosed: boolean;
+  closeReason: string;
+}
+
+type Entry = { serial: string; session?: ScrcpySession; starting?: Promise<unknown> };
+
+const STABLE_MS = 30_000; // una conexión que duró esto se considera sana
+const MAX_QUICK_FAILS = 3;
+
+/** Una sesión por espacio encendido; se abre al encender, se reabre si se corta y se cierra al apagar. */
 export class Sessions {
-  private map = new Map<string, { serial: string; session?: ScrcpySession; starting?: Promise<ScrcpySession> }>();
-  private tools: Tools;
-  private jarPath: string;
-  private exec: (file: string, args: string[]) => Promise<string>;
+  private map = new Map<string, Entry>();
+  private makeSession: (serial: string) => SessionLike;
   private log: (msg: string) => void;
 
-  constructor(tools: Tools, jarPath: string, exec: (file: string, args: string[]) => Promise<string>, log: (msg: string) => void = console.error) {
-    this.tools = tools;
-    this.jarPath = jarPath;
-    this.exec = exec;
+  constructor(
+    tools: Tools,
+    jarPath: string,
+    exec: (file: string, args: string[]) => Promise<string>,
+    log: (msg: string) => void = console.error,
+    makeSession?: (serial: string) => SessionLike,
+  ) {
     this.log = log;
+    this.makeSession = makeSession ?? ((serial) => new ScrcpySession(serial, tools, jarPath, exec));
   }
 
   get(spaceId: string): ScrcpySession | undefined {
@@ -224,36 +249,53 @@ export class Sessions {
       const e = this.map.get(s.id);
       if (s.status === "encendido" && s.serial) {
         if (e && e.serial === s.serial && (e.starting || (e.session && !e.session.isClosed))) continue;
-        e?.session?.close();
-        this.open(s.id, s.serial);
-      } else if (e) {
-        e.session?.close();
         this.map.delete(s.id);
+        e?.session?.close();
+        this.open(s.id, s.serial, 1);
+      } else if (e) {
+        this.map.delete(s.id);
+        e.session?.close();
       }
     }
-    for (const id of [...this.map.keys()]) if (!spaces.some((s) => s.id === id)) { this.map.get(id)?.session?.close(); this.map.delete(id); }
+    for (const id of [...this.map.keys()])
+      if (!spaces.some((s) => s.id === id)) {
+        const e = this.map.get(id);
+        this.map.delete(id);
+        e?.session?.close();
+      }
   }
 
-  private open(id: string, serial: string, attempt = 1) {
-    const session = new ScrcpySession(serial, this.tools, this.jarPath, this.exec);
-    const entry: { serial: string; session?: ScrcpySession; starting?: Promise<ScrcpySession> } = { serial };
-    entry.starting = session.start().then(() => session);
+  /** quickFails: cortes seguidos sin haber funcionado un rato; al llegar al máximo se deja de reintentar. */
+  private open(id: string, serial: string, quickFails: number) {
+    const session = this.makeSession(serial);
+    const entry: Entry = { serial };
     this.map.set(id, entry);
-    entry.starting
-      .then(() => {
-        entry.session = session;
+    const retry = (fails: number, delay: number) => {
+      if (fails >= MAX_QUICK_FAILS) {
+        this.log(`scrcpy ${serial}: demasiados cortes seguidos; la pantalla queda sin conexión hasta apagar y encender.`);
+        return;
+      }
+      setTimeout(() => this.map.get(id) === entry && this.open(id, serial, fails + 1), delay);
+    };
+    entry.starting = session.start().then(
+      () => {
+        const openedAt = Date.now();
+        entry.session = session as ScrcpySession;
         entry.starting = undefined;
         session.onClose = () => {
-          // Si se cae mientras el espacio sigue encendido, se reintenta una vez.
-          if (this.map.get(id) === entry && attempt < 3) setTimeout(() => this.map.get(id) === entry && this.open(id, serial, attempt + 1), 1000);
+          if (this.map.get(id) !== entry) return; // cierre pedido por el panel
+          this.log(`scrcpy ${serial}: la conexión se cerró (${session.closeReason}); se reabre`);
+          retry(Date.now() - openedAt >= STABLE_MS ? 0 : quickFails, 1000);
         };
-      })
-      .catch((e) => {
+      },
+      (e) => {
         this.log(`scrcpy ${serial}: ${(e as Error).message}`);
+        session.onClose = undefined;
         session.close();
         entry.starting = undefined;
-        if (this.map.get(id) === entry && attempt < 3) setTimeout(() => this.map.get(id) === entry && this.open(id, serial, attempt + 1), 2000);
-      });
+        if (this.map.get(id) === entry) retry(quickFails, 2000);
+      },
+    );
   }
 
   async waitFor(spaceId: string): Promise<ScrcpySession | undefined> {
@@ -264,7 +306,8 @@ export class Sessions {
   }
 
   closeAll() {
-    for (const e of this.map.values()) e.session?.close();
+    const all = [...this.map.values()];
     this.map.clear();
+    for (const e of all) e.session?.close();
   }
 }

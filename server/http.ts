@@ -17,7 +17,7 @@ export interface Manager {
 }
 
 export interface VideoSource extends Controller {
-  subscribe(l: (p: VideoPacket | { type: "info"; info: VideoInfo }) => void): () => void;
+  subscribe(l: (p: VideoPacket | { type: "info"; info: VideoInfo } | { type: "end" }) => void): () => void;
 }
 
 export interface AppDeps {
@@ -176,6 +176,8 @@ export function createApp(deps: AppDeps): App {
     let waitingKey = false;
     const unsubscribe = src.subscribe((p) => {
       if (ws.readyState !== ws.OPEN) return;
+      // La sesión terminó (por ejemplo, se reinició scrcpy): el navegador se reconectará a la nueva.
+      if (p.type === "end") return ws.close(1012, "reinicio");
       if (p.type === "info") return ws.send(JSON.stringify({ type: "info", ...p.info }));
       // Si el navegador va atrasado, se descartan fotogramas hasta el siguiente completo.
       if (p.type === "data") {
