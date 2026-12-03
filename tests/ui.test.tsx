@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "../src/App.tsx";
 import type { Api } from "../src/api.ts";
@@ -17,6 +17,7 @@ function fakeApi(initial: Space[]) {
     startSpace: vi.fn(async () => ({})),
     stopSpace: vi.fn(async () => {}),
     deleteSpace: vi.fn(async () => {}),
+    updateSpace: vi.fn(async (id, patch) => ({ ...initial.find((x) => x.id === id)!, ...patch })),
     connect: vi.fn((handlers) => {
       onSpaces = handlers.onSpaces;
       return { sendAction: vi.fn(), close: vi.fn() };
@@ -133,5 +134,63 @@ describe("App", () => {
     await screen.findByText("Espacio 1");
     api.push([{ ...one[0], status: "encendiendo", warning: "Queda poco disco (5.0 GB libres)." }]);
     expect(await screen.findByText("Queda poco disco (5.0 GB libres).")).toBeInTheDocument();
+  });
+});
+
+describe("Editar espacio", () => {
+  it("el lápiz abre Editar espacio con el nombre actual", async () => {
+    const u = userEvent.setup();
+    render(<App api={fakeApi(one)} />);
+    await u.click(await screen.findByRole("button", { name: "Editar «Espacio 1»" }));
+    const dlg = screen.getByRole("dialog");
+    expect(within(dlg).getByLabelText("Nombre")).toHaveValue("Espacio 1");
+    expect(within(dlg).getAllByRole("radio")).toHaveLength(8);
+    expect(within(dlg).getByRole("radio", { name: "Gris" })).toBeChecked();
+  });
+
+  it("guardar llama a updateSpace con nombre y color", async () => {
+    const api = fakeApi(one);
+    const u = userEvent.setup();
+    render(<App api={api} />);
+    await u.click(await screen.findByRole("button", { name: "Editar «Espacio 1»" }));
+    const dlg = screen.getByRole("dialog");
+    await u.clear(within(dlg).getByLabelText("Nombre"));
+    await u.type(within(dlg).getByLabelText("Nombre"), "Correo");
+    await u.click(within(dlg).getByRole("radio", { name: "Azul" }));
+    await u.click(within(dlg).getByRole("button", { name: "Guardar" }));
+    expect(api.updateSpace).toHaveBeenCalledTimes(1);
+    expect(api.updateSpace).toHaveBeenCalledWith("a", { name: "Correo", color: "azul" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByText("Correo")).toBeInTheDocument();
+  });
+
+  it("Cancelar no llama a la API", async () => {
+    const api = fakeApi(one);
+    const u = userEvent.setup();
+    render(<App api={api} />);
+    await u.click(await screen.findByRole("button", { name: "Editar «Espacio 1»" }));
+    await u.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancelar" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(api.updateSpace).not.toHaveBeenCalled();
+  });
+
+  it("la tarjeta usa el ancho guardado", async () => {
+    render(<App api={fakeApi([{ ...one[0], width: 350 }, { ...one[0], id: "b", name: "Otro" }])} />);
+    expect((await screen.findByRole("article", { name: "Espacio 1" })).style.width).toBe("350px");
+    expect(screen.getByRole("article", { name: "Otro" }).style.width).toBe("288px");
+  });
+
+  it("el asa ajusta el ancho y guarda al soltar", async () => {
+    const api = fakeApi(one);
+    render(<App api={api} />);
+    const handle = await screen.findByRole("separator", { name: "Cambiar tamaño" });
+    fireEvent.pointerDown(handle, { clientX: 0, pointerId: 1 });
+    fireEvent.pointerMove(handle, { clientX: 50, pointerId: 1 });
+    fireEvent.pointerMove(handle, { clientX: 100, pointerId: 1 });
+    expect(api.updateSpace).not.toHaveBeenCalled();
+    expect(screen.getByRole("article", { name: "Espacio 1" }).style.width).toBe("388px");
+    fireEvent.pointerUp(handle, { clientX: 100, pointerId: 1 });
+    expect(api.updateSpace).toHaveBeenCalledTimes(1);
+    expect(api.updateSpace).toHaveBeenCalledWith("a", { width: 388 });
   });
 });

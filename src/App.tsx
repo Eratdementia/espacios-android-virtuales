@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Action, Mode, Space } from "../shared/types.ts";
-import { httpApi, type Api, type Connection } from "./api.ts";
+import { httpApi, type Api, type Connection, type SpacePatch } from "./api.ts";
 import { AddSpaceDialog } from "./components/AddSpaceDialog.tsx";
 import { ConfirmDialog } from "./components/ConfirmDialog.tsx";
+import { EditSpaceDialog } from "./components/EditSpaceDialog.tsx";
 import { SpaceCard } from "./components/SpaceCard.tsx";
 import { TopBar } from "./components/TopBar.tsx";
 
@@ -14,6 +15,7 @@ export default function App({ api = httpApi }: { api?: Api }) {
   const [chosenId, setSelectedId] = useState<string>();
   const [adding, setAdding] = useState(false);
   const [deleting, setDeleting] = useState<Space>();
+  const [editing, setEditing] = useState<Space>();
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   const [messages, setMessages] = useState<Record<string, Message | undefined>>({});
   const [connected, setConnected] = useState(true);
@@ -62,6 +64,11 @@ export default function App({ api = httpApi }: { api?: Api }) {
     }
   };
 
+  const update = async (id: string, patch: SpacePatch) => {
+    const s = await api.updateSpace(id, patch);
+    setSpaces((x) => x.map((y) => (y.id === s.id ? s : y)));
+  };
+
   const nextName = useMemo(() => {
     let n = spaces.length + 1;
     while (spaces.some((s) => s.name === `Espacio ${n}`)) n++;
@@ -99,6 +106,8 @@ export default function App({ api = httpApi }: { api?: Api }) {
             onStart={() => run(s.id, () => api.startSpace(s.id))}
             onStop={() => run(s.id, () => api.stopSpace(s.id))}
             onDelete={() => setDeleting(s)}
+            onEdit={() => setEditing(s)}
+            onResize={(width) => run(s.id, () => update(s.id, { width }))}
             onAction={(a) => sendAction(a, mode === "solo-uno" ? s.id : undefined)}
           />
         ))}
@@ -112,6 +121,16 @@ export default function App({ api = httpApi }: { api?: Api }) {
             const s = await api.createSpace(name, t);
             setSpaces((x) => (x.some((y) => y.id === s.id) ? x : [...x, s]));
             setAdding(false);
+          }}
+        />
+      )}
+      {editing && (
+        <EditSpaceDialog
+          space={editing}
+          onCancel={() => setEditing(undefined)}
+          onSave={async (patch) => {
+            await update(editing.id, patch);
+            setEditing(undefined);
           }}
         />
       )}

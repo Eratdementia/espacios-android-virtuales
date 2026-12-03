@@ -1,4 +1,6 @@
-import type { Action, Mode, Space } from "../../shared/types.ts";
+import { useRef, useState } from "react";
+import { WIDTH_MAX, WIDTH_MIN, type Action, type Mode, type Space } from "../../shared/types.ts";
+import { COLOR_STYLES, DEFAULT_WIDTH } from "../colors.ts";
 import { Screen } from "./Screen.tsx";
 
 const STATUS: Record<Space["status"], { label: string; cls: string }> = {
@@ -18,6 +20,8 @@ export function SpaceCard({
   onStart,
   onStop,
   onDelete,
+  onEdit,
+  onResize,
   onAction,
 }: {
   space: Space;
@@ -29,21 +33,59 @@ export function SpaceCard({
   onStart: () => void;
   onStop: () => void;
   onDelete: () => void;
+  onEdit: () => void;
+  onResize: (width: number) => void;
   onAction: (a: Action) => void;
 }) {
   const st = STATUS[space.status];
   const on = space.status === "encendido";
   const active = mode === "todos" ? on : selected && on;
   const btn = "rounded-md border border-slate-300 px-2.5 py-1 text-sm hover:bg-slate-100 disabled:opacity-50 dark:border-slate-600 dark:hover:bg-slate-700";
+  const colors = COLOR_STYLES[space.color ?? "gris"];
+  const [dragWidth, setDragWidth] = useState<number>();
+  const drag = useRef<{ x: number; w: number; pointer: number }>(undefined);
+  const width = dragWidth ?? space.width ?? DEFAULT_WIDTH[space.deviceType];
+  const clamp = (w: number) => Math.min(WIDTH_MAX, Math.max(WIDTH_MIN, Math.round(w)));
+
+  const onDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    drag.current = { x: e.clientX, w: width, pointer: e.pointerId };
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    setDragWidth(width);
+  };
+  const onMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    if (d && d.pointer === e.pointerId) setDragWidth(clamp(d.w + e.clientX - d.x));
+  };
+  const onUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    if (!d || d.pointer !== e.pointerId) return;
+    drag.current = undefined;
+    const w = clamp(d.w + e.clientX - d.x);
+    setDragWidth(undefined);
+    if (w !== (space.width ?? DEFAULT_WIDTH[space.deviceType])) onResize(w);
+  };
+
   const error = message?.kind === "error" ? message.text : space.status === "error" ? space.error : undefined;
 
   return (
     <article
       aria-label={space.name}
-      className={`flex flex-col rounded-xl border bg-white p-3 shadow-sm dark:bg-slate-800 ${active ? "border-sky-500 ring-2 ring-sky-500/40" : "border-slate-200 dark:border-slate-700"} ${space.deviceType === "tablet" ? "w-[30rem]" : "w-72"} max-w-full`}
+      style={{ width }}
+      className={`relative flex max-w-full flex-col overflow-hidden rounded-xl border-2 bg-white p-3 pt-0 shadow-sm dark:bg-slate-800 ${colors.border} ${active ? "ring-2 ring-sky-500/60 ring-offset-2 ring-offset-slate-50 dark:ring-offset-slate-950" : ""}`}
     >
+      <div aria-hidden="true" className={`-mx-3 mb-2 h-1.5 ${colors.band}`} />
       <div className="flex items-center gap-2">
         <h2 className="min-w-0 flex-1 truncate font-medium" title={space.name}>{space.name}</h2>
+        <button
+          type="button"
+          onClick={onEdit}
+          aria-label={`Editar «${space.name}»`}
+          title="Editar nombre y color"
+          className="rounded-md px-1.5 py-0.5 text-sm hover:bg-slate-100 dark:hover:bg-slate-700"
+        >
+          ✏️
+        </button>
         <span className="text-xs text-slate-500 dark:text-slate-400">{space.deviceType === "tablet" ? "Tablet" : "Celular"}</span>
         <span className={`rounded-full px-2 py-0.5 text-xs ${st.cls}`}>{st.label}</span>
       </div>
@@ -78,6 +120,24 @@ export function SpaceCard({
           <button className={btn} disabled={selected} aria-pressed={selected} onClick={onSelect}>{selected ? "Seleccionado" : "Seleccionar"}</button>
         )}
         <button className={`${btn} ml-auto text-red-600 dark:text-red-400`} disabled={busy} onClick={onDelete}>Eliminar</button>
+      </div>
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Cambiar tamaño"
+        aria-valuemin={WIDTH_MIN}
+        aria-valuemax={WIDTH_MAX}
+        aria-valuenow={width}
+        title="Arrastra para cambiar el tamaño"
+        onPointerDown={onDown}
+        onPointerMove={onMove}
+        onPointerUp={onUp}
+        onPointerCancel={() => { drag.current = undefined; setDragWidth(undefined); }}
+        className="absolute bottom-0 right-0 h-5 w-5 cursor-nwse-resize touch-none select-none text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+      >
+        <svg viewBox="0 0 20 20" className="h-full w-full" aria-hidden="true">
+          <path d="M18 8 8 18M18 13l-5 5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+        </svg>
       </div>
     </article>
   );

@@ -1,4 +1,6 @@
-import type { Action, DeviceType, Mode, Space } from "../shared/types.ts";
+import type { Action, DeviceType, Mode, Space, SpaceColor } from "../shared/types.ts";
+
+export type SpacePatch = { name?: string; color?: SpaceColor; width?: number };
 
 export interface ActionResult { id: string; ok: boolean; error?: string }
 
@@ -13,6 +15,7 @@ export interface Api {
   startSpace(id: string): Promise<{ warning?: string }>;
   stopSpace(id: string): Promise<void>;
   deleteSpace(id: string): Promise<void>;
+  updateSpace(id: string, patch: SpacePatch): Promise<Space>;
   connect(h: {
     onSpaces(s: Space[]): void;
     onResult?(r: { results: ActionResult[]; error?: string }): void;
@@ -39,6 +42,7 @@ export const httpApi: Api = {
   startSpace: (id) => call("POST", `/api/spaces/${encodeURIComponent(id)}/start`),
   stopSpace: (id) => call("POST", `/api/spaces/${encodeURIComponent(id)}/stop`),
   deleteSpace: (id) => call("DELETE", `/api/spaces/${encodeURIComponent(id)}`),
+  updateSpace: (id, patch) => call("PATCH", `/api/spaces/${encodeURIComponent(id)}`, patch),
   connect(h) {
     let ws: WebSocket | undefined;
     let closed = false;
