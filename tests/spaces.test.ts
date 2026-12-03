@@ -326,3 +326,44 @@ describe("arreglos de la revisión", () => {
     expect(t.calls.filter((c) => c.file === "launch").length).toBe(launches);
   });
 });
+
+describe("updateSpace", () => {
+  it("cambia nombre, color y ancho sin ejecutar comandos", async () => {
+    const t = setup();
+    const sp = createSpaces(t.deps);
+    const s = await sp.createSpace("A", "celular");
+    const n = t.calls.length;
+    const u = await sp.updateSpace(s.id, { name: 'Niño & "x" $(rm)', color: "rojo", width: 400 });
+    expect(u).toMatchObject({ name: 'Niño & "x" $(rm)', color: "rojo", width: 400 });
+    expect(t.calls.length).toBe(n);
+    expect(loadSpaces(t.file)[0]).toMatchObject({ name: 'Niño & "x" $(rm)', color: "rojo", width: 400 });
+  });
+
+  it("rechaza nombre vacío y color desconocido sin cambiar el registro", async () => {
+    const t = setup();
+    const sp = createSpaces(t.deps);
+    const s = await sp.createSpace("A", "celular");
+    await expect(sp.updateSpace(s.id, { name: "  " })).rejects.toThrow(/nombre/i);
+    await expect(sp.updateSpace(s.id, { color: "negro" as never })).rejects.toThrow(/color/i);
+    expect(loadSpaces(t.file)[0]).toMatchObject({ name: "A" });
+    expect(loadSpaces(t.file)[0].color).toBeUndefined();
+  });
+
+  it("limita el ancho y rechaza valores no numéricos", async () => {
+    const t = setup();
+    const sp = createSpaces(t.deps);
+    const s = await sp.createSpace("A", "celular");
+    expect((await sp.updateSpace(s.id, { width: 9999 })).width).toBe(900);
+    expect((await sp.updateSpace(s.id, { width: -5 })).width).toBe(200);
+    await expect(sp.updateSpace(s.id, { width: NaN })).rejects.toThrow(/ancho/i);
+  });
+
+  it("editar un espacio encendido no cambia status ni serial", async () => {
+    const t = setup();
+    const sp = createSpaces(t.deps);
+    const s = await sp.createSpace("A", "celular");
+    await sp.startSpace(s.id);
+    await sp.updateSpace(s.id, { name: "B" });
+    expect(sp.listSpaces()[0]).toMatchObject({ name: "B", status: "encendido", serial: "emulator-5554" });
+  });
+});

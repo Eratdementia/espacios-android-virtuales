@@ -22,6 +22,10 @@ function fakeManager() {
     startSpace: async (id: string) => { calls.push(`start ${id}`); return { warning: "ojo" }; },
     stopSpace: async (id: string) => { calls.push(`stop ${id}`); },
     deleteSpace: async (id: string) => { calls.push(`delete ${id}`); },
+    updateSpace: async (id: string, patch: Record<string, unknown>) => {
+      calls.push(`update ${id} ${JSON.stringify(patch)}`);
+      return { ...spaces[0], ...patch };
+    },
   };
 }
 
@@ -171,5 +175,23 @@ describe("control en modo Solo uno", () => {
     expect(sent).toEqual(["a"]);
     expect(asked).toEqual(["a"]);
     ws.close();
+  });
+});
+
+describe("PATCH /api/spaces/:id", () => {
+  it("edita con Origin propio; Origin ajeno da 403 y no llama al gestor", async () => {
+    const bad = await fetch(url("/api/spaces/a"), {
+      method: "PATCH", headers: { "content-type": "application/json", origin: "http://evil.com" },
+      body: JSON.stringify({ name: "X" }),
+    });
+    expect(bad.status).toBe(403);
+    expect(mgr.calls).toEqual([]);
+    const ok = await fetch(url("/api/spaces/a"), {
+      method: "PATCH", headers: { "content-type": "application/json", origin: url("") },
+      body: JSON.stringify({ name: "Correo", color: "azul", width: 300 }),
+    });
+    expect(ok.status).toBe(200);
+    expect((await ok.json()).name).toBe("Correo");
+    expect(mgr.calls).toEqual(['update a {"name":"Correo","color":"azul","width":300}']);
   });
 });

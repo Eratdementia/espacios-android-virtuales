@@ -37,4 +37,16 @@ describe("loadSpaces / saveSpaces", () => {
     saveSpaces(f, [{ id: "a1", name: "X", deviceType: "tablet", avdName: "espacio_1", status: "encendido", serial: "emulator-5554" }]);
     expect(loadSpaces(f)[0]).toEqual({ id: "a1", name: "X", deviceType: "tablet", avdName: "espacio_1", status: "apagado" });
   });
+  it("guardar y leer conserva color y ancho", () => {
+    const f = tmp();
+    saveSpaces(f, [{ id: "a1", name: "X", deviceType: "celular", avdName: "espacio_1", status: "apagado", color: "azul", width: 350 }]);
+    expect(loadSpaces(f)[0]).toMatchObject({ color: "azul", width: 350 });
+  });
+  it("registro antiguo sin color ni ancho carga", () => {
+    const f = tmp();
+    saveSpaces(f, [{ id: "a1", name: "X", deviceType: "celular", avdName: "espacio_1", status: "apagado" }]);
+    const s = loadSpaces(f)[0];
+    expect(s.color).toBeUndefined();
+    expect(s.width).toBeUndefined();
+  });
 });

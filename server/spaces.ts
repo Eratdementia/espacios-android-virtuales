@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import type { DeviceType, Space } from "../shared/types.ts";
+import { isSpaceColor, WIDTH_MAX, WIDTH_MIN, type DeviceType, type Space, type SpaceColor } from "../shared/types.ts";
 import { deviceProfile, SYSTEM_IMAGE, type Tools } from "./sdk.ts";
 import { isOwnAvd, loadSpaces, newAvdName, saveSpaces } from "./store.ts";
 
@@ -10,6 +10,20 @@ export const START_WARN_GB = 8;
 export const START_MIN_GB = 3;
 export const COMFORT_MAX_ON = 4;
 const NAME_MAX = 40;
+
+/** Misma regla al crear y al renombrar: se recorta, no vacío, 40 como máximo. */
+function cleanName(name: unknown): string {
+  const clean = typeof name === "string" ? name.trim() : "";
+  if (!clean) throw new Error("Escribe un nombre para el espacio.");
+  if (clean.length > NAME_MAX) throw new Error(`El nombre puede tener como máximo ${NAME_MAX} letras.`);
+  return clean;
+}
+
+export interface SpacePatch {
+  name?: string;
+  color?: SpaceColor;
+  width?: number;
+}
 
 export interface Proc {
   onExit(cb: (code: number | null) => void): void;
@@ -110,9 +124,7 @@ export function createSpaces(deps: SpacesDeps) {
   }
 
   async function createSpaceNow(name: string, deviceType: DeviceType): Promise<Space> {
-    const clean = name.trim();
-    if (!clean) throw new Error("Escribe un nombre para el espacio.");
-    if (clean.length > NAME_MAX) throw new Error(`El nombre puede tener como máximo ${NAME_MAX} letras.`);
+    const clean = cleanName(name);
     if (deviceType !== "celular" && deviceType !== "tablet") throw new Error("Tipo no válido.");
     const free = await deps.freeDiskGB();
     if (free < MIN_FREE_GB)
@@ -277,7 +289,26 @@ export function createSpaces(deps: SpacesDeps) {
     }
   }
 
-  return { listSpaces, refresh, ensureFirstSpace, createSpace, startSpace, stopSpace, deleteSpace, deleteAvd };
+  /** Solo cambia la etiqueta, el color y el ancho: nunca ejecuta comandos ni toca el AVD. */
+  async function updateSpace(id: string, patch: SpacePatch): Promise<Space> {
+    const s = find(id);
+    const next: Partial<Space> = {};
+    if (patch.name !== undefined) next.name = cleanName(patch.name);
+    if (patch.color !== undefined) {
+      if (!isSpaceColor(patch.color)) throw new Error("Color no válido.");
+      next.color = patch.color;
+    }
+    if (patch.width !== undefined) {
+      if (typeof patch.width !== "number" || !Number.isFinite(patch.width)) throw new Error("Ancho no válido.");
+      next.width = Math.min(WIDTH_MAX, Math.max(WIDTH_MIN, Math.round(patch.width)));
+    }
+    Object.assign(s, next);
+    persist();
+    changed();
+    return { ...s };
+  }
+
+  return { listSpaces, refresh, ensureFirstSpace, createSpace, startSpace, stopSpace, deleteSpace, deleteAvd, updateSpace };
 }
 
 export type SpacesManager = ReturnType<typeof createSpaces>;

@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import type { Space } from "../shared/types.ts";
+import { isSpaceColor, WIDTH_MAX, WIDTH_MIN, type Space } from "../shared/types.ts";
 
 const OWN_AVD = /^espacio_[1-9]\d*$/;
 
@@ -20,13 +20,18 @@ export function loadSpaces(file: string): Space[] {
   const raw = JSON.parse(readFileSync(file, "utf8")) as Space[];
   return raw
     .filter((s) => isOwnAvd(s.avdName))
-    .map(({ id, name, deviceType, avdName }) => ({ id, name, deviceType, avdName, status: "apagado" }));
+    .map(({ id, name, deviceType, avdName, color, width }) => {
+      const s: Space = { id, name, deviceType, avdName, status: "apagado" };
+      if (isSpaceColor(color)) s.color = color;
+      if (typeof width === "number" && Number.isFinite(width)) s.width = Math.min(WIDTH_MAX, Math.max(WIDTH_MIN, Math.round(width)));
+      return s;
+    });
 }
 
 /** Escritura atómica: primero a un archivo temporal, luego se renombra. */
 export function saveSpaces(file: string, spaces: Space[]): void {
   mkdirSync(dirname(file), { recursive: true });
-  const data = spaces.map(({ id, name, deviceType, avdName }) => ({ id, name, deviceType, avdName }));
+  const data = spaces.map(({ id, name, deviceType, avdName, color, width }) => ({ id, name, deviceType, avdName, color, width }));
   const tmp = `${file}.tmp`;
   writeFileSync(tmp, JSON.stringify(data, null, 2));
   renameSync(tmp, file);

@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { readFile, stat } from "node:fs/promises";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
-import type { Mode, Space } from "../shared/types.ts";
+import type { Mode, Space, SpaceColor } from "../shared/types.ts";
 import { dispatch, targets, validateAction, type Controller } from "./dispatch.ts";
 import type { VideoPacket } from "./scrcpy.ts";
 import type { VideoInfo } from "./stream.ts";
@@ -14,6 +14,7 @@ export interface Manager {
   startSpace(id: string): Promise<{ warning?: string }>;
   stopSpace(id: string): Promise<void>;
   deleteSpace(id: string): Promise<void>;
+  updateSpace(id: string, patch: { name?: string; color?: SpaceColor; width?: number }): Promise<Space>;
 }
 
 export interface VideoSource extends Controller {
@@ -121,6 +122,14 @@ export function createApp(deps: AppDeps): App {
       if (m && req.method === "POST" && m[2] === "start") return json(res, 200, await manager.startSpace(m[1]));
       if (m && req.method === "POST" && m[2] === "stop") { await manager.stopSpace(m[1]); return json(res, 200, {}); }
       if (m && req.method === "DELETE" && !m[2]) { await manager.deleteSpace(m[1]); return json(res, 200, {}); }
+      if (m && req.method === "PATCH" && !m[2]) {
+        const b = await readJson(req);
+        const patch: { name?: string; color?: SpaceColor; width?: number } = {};
+        if (b.name !== undefined) patch.name = b.name as string;
+        if (b.color !== undefined) patch.color = b.color as SpaceColor;
+        if (b.width !== undefined) patch.width = b.width as number;
+        return json(res, 200, await manager.updateSpace(m[1], patch));
+      }
       if (path.startsWith("/api/")) return json(res, 404, { error: "No encontrado" });
       if (deps.staticDir && req.method === "GET") return serveStatic(deps.staticDir, path, res);
       return json(res, 404, { error: "No encontrado" });
