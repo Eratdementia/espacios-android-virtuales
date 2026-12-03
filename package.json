@@ -9,9 +9,11 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "test": "vitest run",
-    "typecheck": "tsc -b"
+    "typecheck": "tsc -b",
+    "server": "tsx server/main.ts"
   },
   "dependencies": {
+    "@yume-chan/scrcpy": "^2.3.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "ws": "^8.23.1"

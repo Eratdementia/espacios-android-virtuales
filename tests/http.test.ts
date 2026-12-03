@@ -1,0 +1,116 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { AddressInfo } from "node:net";
+import type { Server } from "node:http";
+import WebSocket from "ws";
+import { createApp, isAllowedOrigin } from "../server/http.ts";
+import type { Space } from "../shared/types.ts";
+
+function fakeManager() {
+  const spaces: Space[] = [{ id: "a", name: "Espacio 1", deviceType: "celular", avdName: "espacio_1", status: "apagado" }];
+  const calls: string[] = [];
+  return {
+    calls,
+    listSpaces: () => spaces.map((s) => ({ ...s })),
+    refresh: async () => {},
+    createSpace: async (name: string, deviceType: Space["deviceType"]) => {
+      calls.push(`create ${name} ${deviceType}`);
+      if (!name.trim()) throw new Error("Escribe un nombre para el espacio.");
+      const s: Space = { id: "b", name, deviceType, avdName: "espacio_2", status: "apagado" };
+      spaces.push(s);
+      return s;
+    },
+    startSpace: async (id: string) => { calls.push(`start ${id}`); return { warning: "ojo" }; },
+    stopSpace: async (id: string) => { calls.push(`stop ${id}`); },
+    deleteSpace: async (id: string) => { calls.push(`delete ${id}`); },
+  };
+}
+
+let server: Server;
+let port: number;
+let mgr: ReturnType<typeof fakeManager>;
+beforeEach(async () => {
+  mgr = fakeManager();
+  server = createApp({ manager: mgr, sessionFor: () => undefined, staticDir: undefined, allowedPorts: () => [port, 5173] });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  port = (server.address() as AddressInfo).port;
+});
+afterEach(async () => { await new Promise((r) => server.close(r)); });
+
+const url = (p: string) => `http://127.0.0.1:${port}${p}`;
+
+describe("isAllowedOrigin", () => {
+  it("acepta 127.0.0.1 y localhost del puerto propio y de Vite", () => {
+    expect(isAllowedOrigin("http://127.0.0.1:8787", [8787, 5173])).toBe(true);
+    expect(isAllowedOrigin("http://localhost:5173", [8787, 5173])).toBe(true);
+  });
+  it("rechaza otros", () => {
+    expect(isAllowedOrigin("http://evil.com", [8787])).toBe(false);
+    expect(isAllowedOrigin("http://127.0.0.1:9999", [8787])).toBe(false);
+    expect(isAllowedOrigin("https://127.0.0.1:8787", [8787])).toBe(false);
+    expect(isAllowedOrigin("null", [8787])).toBe(false);
+  });
+});
+
+describe("API", () => {
+  it("GET /api/spaces lista los espacios", async () => {
+    const r = await fetch(url("/api/spaces"));
+    expect(r.status).toBe(200);
+    expect((await r.json())[0].name).toBe("Espacio 1");
+  });
+
+  it("Host ajeno recibe 403", async () => {
+    const http = await import("node:http");
+    const status = await new Promise<number>((resolve) => {
+      http.get({ host: "127.0.0.1", port, path: "/api/spaces", headers: { Host: "evil.com" } }, (res) => resolve(res.statusCode!));
+    });
+    expect(status).toBe(403);
+  });
+
+  it("Origin ajeno recibe 403 y no llama al gestor", async () => {
+    const r = await fetch(url("/api/spaces"), {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "http://evil.com" },
+      body: JSON.stringify({ name: "X", deviceType: "celular" }),
+    });
+    expect(r.status).toBe(403);
+    expect(mgr.calls).toEqual([]);
+  });
+
+  it("POST /api/spaces crea; errores vuelven como 400 con mensaje", async () => {
+    const ok = await fetch(url("/api/spaces"), {
+      method: "POST", headers: { "content-type": "application/json", origin: url("") },
+      body: JSON.stringify({ name: "Correo", deviceType: "tablet" }),
+    });
+    expect(ok.status).toBe(201);
+    const bad = await fetch(url("/api/spaces"), {
+      method: "POST", headers: { "content-type": "application/json", origin: url("") },
+      body: JSON.stringify({ name: " ", deviceType: "celular" }),
+    });
+    expect(bad.status).toBe(400);
+    expect((await bad.json()).error).toMatch(/nombre/);
+  });
+
+  it("start, stop y delete llaman al gestor", async () => {
+    const h = { origin: url("") };
+    const st = await fetch(url("/api/spaces/a/start"), { method: "POST", headers: h });
+    expect(await st.json()).toEqual({ warning: "ojo" });
+    await fetch(url("/api/spaces/a/stop"), { method: "POST", headers: h });
+    await fetch(url("/api/spaces/a"), { method: "DELETE", headers: h });
+    expect(mgr.calls).toEqual(["start a", "stop a", "delete a"]);
+  });
+});
+
+describe("WebSocket", () => {
+  it("con Origin ajeno se rechaza", async () => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { origin: "http://evil.com" });
+    const code = await new Promise((r) => { ws.on("unexpected-response", (_q, res) => r(res.statusCode)); ws.on("open", () => r("abrió")); });
+    expect(code).toBe(403);
+  });
+
+  it("con Origin propio recibe la lista de espacios al conectar", async () => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { origin: url("") });
+    const msg = await new Promise<string>((r) => ws.on("message", (d) => r(String(d))));
+    expect(JSON.parse(msg)).toMatchObject({ type: "spaces", spaces: [{ id: "a" }] });
+    ws.close();
+  });
+});
