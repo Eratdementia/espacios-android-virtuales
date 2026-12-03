@@ -10,6 +10,7 @@ export interface Space {
   status: Status;
   serial?: string;
   error?: string;
+  warning?: string; // aviso al encender (memoria o disco), visible mientras arranca
 }
 
 export type Key = "back" | "home" | "recents" | "enter" | "delete";

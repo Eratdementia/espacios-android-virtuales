@@ -3,7 +3,7 @@ import { readFile, stat } from "node:fs/promises";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
 import type { Mode, Space } from "../shared/types.ts";
-import { dispatch, type Controller } from "./dispatch.ts";
+import { dispatch, targets, validateAction, type Controller } from "./dispatch.ts";
 import type { VideoPacket } from "./scrcpy.ts";
 import type { VideoInfo } from "./stream.ts";
 
@@ -28,6 +28,11 @@ export interface AppDeps {
 }
 
 const LOCAL_HOSTS = ["127.0.0.1", "localhost"];
+
+/** Puertos de confianza: el propio y, solo en desarrollo, el de Vite. */
+export function allowedPortsFor(port: number, dev: boolean): number[] {
+  return dev ? [port, 5173] : [port];
+}
 
 export function isAllowedOrigin(origin: string, ports: number[]): boolean {
   return LOCAL_HOSTS.some((h) => ports.some((p) => origin === `http://${h}:${p}`));
@@ -153,8 +158,12 @@ export function createApp(deps: AppDeps): App {
       if (msg.type !== "action") return;
       const mode: Mode = msg.mode === "todos" ? "todos" : "solo-uno";
       try {
+        // Solo se espera la conexión de los destinos: otro espacio que esté reconectando no retrasa los toques.
+        validateAction(msg.action);
         const sessions = new Map<string, VideoSource | undefined>();
-        for (const s of manager.listSpaces()) if (s.status === "encendido") sessions.set(s.id, await deps.sessionFor(s.id));
+        await Promise.all(
+          targets(manager.listSpaces(), mode, msg.selectedId).map(async (s) => sessions.set(s.id, await deps.sessionFor(s.id))),
+        );
         const results = await dispatch(msg.action as never, mode, msg.selectedId, {
           spaces: () => manager.listSpaces(),
           controllerFor: (s) => sessions.get(s.id),

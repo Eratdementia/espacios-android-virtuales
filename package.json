@@ -11,7 +11,8 @@
     "test": "vitest run",
     "typecheck": "tsc -b",
     "server": "tsx server/main.ts",
-    "start": "npm run build && tsx server/main.ts"
+    "start": "npm run build && tsx server/main.ts",
+    "dev:server": "ESPACIOS_DEV=1 tsx server/main.ts"
   },
   "dependencies": {
     "@yume-chan/scrcpy": "^2.3.0",

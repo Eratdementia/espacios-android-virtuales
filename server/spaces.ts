@@ -5,6 +5,9 @@ import { deviceProfile, SYSTEM_IMAGE, type Tools } from "./sdk.ts";
 import { isOwnAvd, loadSpaces, newAvdName, saveSpaces } from "./store.ts";
 
 export const MIN_FREE_GB = 8;
+/** Al encender, el emulador puede escribir varios GB (datos e instantánea). */
+export const START_WARN_GB = 8;
+export const START_MIN_GB = 3;
 export const COMFORT_MAX_ON = 4;
 const NAME_MAX = 40;
 
@@ -23,6 +26,7 @@ export interface SpacesDeps {
   sleep(ms: number): Promise<void>;
   newId?: () => string;
   bootTimeoutMs?: number;
+  stopTimeoutMs?: number;
   onChange?: (spaces: Space[]) => void;
 }
 
@@ -30,6 +34,8 @@ export function createSpaces(deps: SpacesDeps) {
   const { tools } = deps;
   const newId = deps.newId ?? randomUUID;
   const bootTimeout = deps.bootTimeoutMs ?? 180_000;
+  const stopTimeout = deps.stopTimeoutMs ?? 30_000;
+  let createChain: Promise<unknown> = Promise.resolve(); // las creaciones van de una en una
   const fileExisted = existsSync(deps.file);
   const spaces: Space[] = loadSpaces(deps.file);
   const procs = new Map<string, Proc>(); // id -> proceso lanzado por este servidor
@@ -97,7 +103,13 @@ export function createSpaces(deps: SpacesDeps) {
     await createSpace("Espacio 1", "celular");
   }
 
-  async function createSpace(name: string, deviceType: DeviceType): Promise<Space> {
+  function createSpace(name: string, deviceType: DeviceType): Promise<Space> {
+    const run = createChain.then(() => createSpaceNow(name, deviceType));
+    createChain = run.catch(() => {});
+    return run;
+  }
+
+  async function createSpaceNow(name: string, deviceType: DeviceType): Promise<Space> {
     const clean = name.trim();
     if (!clean) throw new Error("Escribe un nombre para el espacio.");
     if (clean.length > NAME_MAX) throw new Error(`El nombre puede tener como máximo ${NAME_MAX} letras.`);
@@ -108,12 +120,14 @@ export function createSpaces(deps: SpacesDeps) {
 
     const existing = (await deps.exec(tools.emulator, ["-list-avds"])).split("\n").map((l) => l.trim());
     const avdName = newAvdName([...existing, ...spaces.map((s) => s.avdName)]);
+    let created = false;
     try {
       await deps.exec(tools.avdmanager, ["create", "avd", "-n", avdName, "-k", SYSTEM_IMAGE, "-d", deviceProfile(deviceType)], "no\n");
+      created = true;
       await deps.patchAvdConfig(avdName, deviceType);
     } catch (e) {
-      // No dejar un AVD a medias.
-      await deps.exec(tools.avdmanager, ["delete", "avd", "-n", avdName]).catch(() => {});
+      // No dejar un AVD a medias, pero solo si lo creó esta petición.
+      if (created) await deps.exec(tools.avdmanager, ["delete", "avd", "-n", avdName]).catch(() => {});
       throw new Error(`No se pudo crear el espacio: ${(e as Error).message}`);
     }
     const s: Space = { id: newId(), name: clean, deviceType, avdName, status: "apagado" };
@@ -136,21 +150,35 @@ export function createSpaces(deps: SpacesDeps) {
     const s = find(id);
     if (busy.has(id)) throw new Error("Ese espacio ya está cambiando de estado.");
     if (s.status === "encendido" || s.status === "encendiendo") return {};
-    // ¿Ya estaba encendido por fuera (servidor reiniciado)?
-    const pre = (await running()).get(s.avdName);
-    if (pre) {
-      set(s, { status: "encendido", serial: pre, error: undefined });
-      return {};
+    busy.add(id); // antes de cualquier espera: dos "encender" seguidos no lanzan dos emuladores
+    try {
+      // ¿Ya estaba encendido por fuera (servidor reiniciado)?
+      const pre = (await running()).get(s.avdName);
+      if (pre) {
+        set(s, { status: "encendido", serial: pre, error: undefined, warning: undefined });
+        return {};
+      }
+      const free = await deps.freeDiskGB();
+      if (free < START_MIN_GB)
+        throw new Error(`Espacio en disco insuficiente para encender: hay ${free.toFixed(1)} GB libres. Libera espacio y vuelve a intentarlo.`);
+      const notes: string[] = [];
+      const onCount = spaces.filter((x) => x.status === "encendido" || x.status === "encendiendo").length + 1;
+      if (onCount > COMFORT_MAX_ON)
+        notes.push(`Hay ${onCount} espacios encendidos. Con 16 GB de memoria la Mac puede ir lenta; apaga alguno si notas tirones.`);
+      if (free < START_WARN_GB) notes.push(`Queda poco disco (${free.toFixed(1)} GB libres); el espacio puede crecer varios GB.`);
+      const warning = notes.length ? notes.join(" ") : undefined;
+      return await launchAndWait(s, warning);
+    } catch (e) {
+      if (s.status !== "error") set(s, { error: (e as Error).message });
+      throw e;
+    } finally {
+      busy.delete(id);
     }
+  }
 
-    const onCount = spaces.filter((x) => x.status === "encendido" || x.status === "encendiendo").length + 1;
-    const warning =
-      onCount > COMFORT_MAX_ON
-        ? `Hay ${onCount} espacios encendidos. Con 16 GB de memoria la Mac puede ir lenta; apaga alguno si notas tirones.`
-        : undefined;
-
-    busy.add(id);
-    set(s, { status: "encendiendo", serial: undefined, error: undefined });
+  async function launchAndWait(s: Space, warning: string | undefined): Promise<{ warning?: string }> {
+    const id = s.id;
+    set(s, { status: "encendiendo", serial: undefined, error: undefined, warning });
     const proc = deps.launch(s.avdName);
     procs.set(id, proc);
     let exited = false;
@@ -189,8 +217,6 @@ export function createSpaces(deps: SpacesDeps) {
       procs.delete(id);
       set(s, { status: "error", serial: undefined, error: msg });
       throw new Error(msg);
-    } finally {
-      busy.delete(id);
     }
   }
 
@@ -199,19 +225,33 @@ export function createSpaces(deps: SpacesDeps) {
     if (busy.has(id)) throw new Error("Ese espacio ya está cambiando de estado.");
     busy.add(id);
     try {
-      const serial = s.serial ?? (await running()).get(s.avdName);
-      if (serial) {
-        stopping.add(id);
-        await deps.exec(tools.adb, ["-s", serial, "emu", "kill"]).catch(() => {});
-        const gone = await waitFor(async () => !(await adbSerials()).includes(serial), 30_000, 500);
-        if (!gone) procs.get(id)?.kill();
-      }
-      procs.delete(id);
-      stopping.delete(id);
-      set(s, { status: "apagado", serial: undefined, error: undefined });
+      await stopNow(s);
     } finally {
       busy.delete(id);
     }
+  }
+
+  /** Apaga y confirma que adb ya no lo ve; si no lo consigue, lanza error (y nada se borra). */
+  async function stopNow(s: Space): Promise<void> {
+    const id = s.id;
+    const serial = s.serial ?? (await running()).get(s.avdName);
+    if (serial) {
+      stopping.add(id);
+      const gone = () => waitFor(async () => !(await adbSerials()).includes(serial), stopTimeout, 500);
+      await deps.exec(tools.adb, ["-s", serial, "emu", "kill"]).catch(() => {});
+      let ok = await gone();
+      if (!ok && procs.get(id)) {
+        procs.get(id)!.kill();
+        ok = await gone();
+      }
+      if (!ok) {
+        stopping.delete(id);
+        throw new Error("No se pudo apagar el emulador. Ciérralo desde el Monitor de Actividad (qemu-system) y vuelve a intentarlo.");
+      }
+    }
+    procs.delete(id);
+    stopping.delete(id);
+    set(s, { status: "apagado", serial: undefined, error: undefined, warning: undefined });
   }
 
   async function deleteAvd(avdName: string): Promise<void> {
@@ -222,9 +262,11 @@ export function createSpaces(deps: SpacesDeps) {
   async function deleteSpace(id: string): Promise<void> {
     const s = find(id);
     if (!isOwnAvd(s.avdName)) throw new Error(`"${s.avdName}" no es un espacio propio; no se borra.`);
-    if (s.status !== "apagado" || (await running()).has(s.avdName)) await stopSpace(id);
+    if (busy.has(id)) throw new Error("Ese espacio ya está cambiando de estado.");
     busy.add(id);
     try {
+      // Si no se puede apagar, stopNow lanza error y no se borra nada.
+      if (s.status !== "apagado" || (await running()).has(s.avdName)) await stopNow(s);
       const all = (await deps.exec(tools.emulator, ["-list-avds"])).split("\n").map((l) => l.trim());
       if (all.includes(s.avdName)) await deleteAvd(s.avdName);
       spaces.splice(spaces.indexOf(s), 1);

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import WebSocket from "ws";
-import { createApp, isAllowedOrigin, type VideoSource } from "../server/http.ts";
+import { allowedPortsFor, createApp, isAllowedOrigin, type VideoSource } from "../server/http.ts";
 import type { Space } from "../shared/types.ts";
 
 function fakeManager() {
@@ -134,5 +134,42 @@ describe("WebSocket de video", () => {
     emit({ type: "end" });
     await closed;
     expect(ws.readyState).toBe(WebSocket.CLOSED);
+  });
+});
+
+describe("puertos permitidos", () => {
+  it("el puerto de Vite (5173) solo se acepta en modo desarrollo", () => {
+    expect(allowedPortsFor(8787, false)).toEqual([8787]);
+    expect(allowedPortsFor(8787, true)).toEqual([8787, 5173]);
+  });
+});
+
+describe("control en modo Solo uno", () => {
+  it("solo espera la conexión del espacio destino, no la de los demás", async () => {
+    const list: Space[] = [
+      { id: "a", name: "A", deviceType: "celular", avdName: "espacio_1", status: "encendido", serial: "emulator-1" },
+      { id: "b", name: "B", deviceType: "celular", avdName: "espacio_2", status: "encendido", serial: "emulator-2" },
+    ];
+    const asked: string[] = [];
+    const sent: string[] = [];
+    await new Promise((r) => server.close(r));
+    server = createApp({
+      manager: { ...mgr, listSpaces: () => list },
+      sessionFor: (id) => {
+        asked.push(id);
+        if (id === "b") return new Promise(() => {}); // B se queda abriendo para siempre
+        return { send: async () => { sent.push(id); }, subscribe: () => () => {} };
+      },
+      staticDir: undefined,
+      allowedPorts: () => [port, 5173],
+    });
+    await new Promise<void>((r) => server.listen(port, "127.0.0.1", r));
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { origin: url("") });
+    await new Promise((r) => ws.on("message", r));
+    ws.send(JSON.stringify({ type: "action", mode: "solo-uno", selectedId: "a", action: { kind: "key", key: "home" } }));
+    for (let i = 0; i < 50 && sent.length === 0; i++) await new Promise((r) => setTimeout(r, 10));
+    expect(sent).toEqual(["a"]);
+    expect(asked).toEqual(["a"]);
+    ws.close();
   });
 });

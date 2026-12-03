@@ -59,7 +59,9 @@ export function SpaceCard({
       </div>
 
       {error && <p role="alert" className="mt-2 text-sm text-red-600 dark:text-red-400">{error}</p>}
-      {message?.kind === "aviso" && <p className="mt-2 text-sm text-amber-700 dark:text-amber-300">{message.text}</p>}
+      {(message?.kind === "aviso" || space.warning) && (
+        <p className="mt-2 text-sm text-amber-700 dark:text-amber-300">{message?.kind === "aviso" ? message.text : space.warning}</p>
+      )}
 
       <div className="mt-2 flex flex-wrap gap-1.5">
         <button className={btn} disabled={!on} onClick={() => onAction({ kind: "key", key: "back" })} aria-label="Atrás">◁ Atrás</button>

@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createApp } from "./http.ts";
+import { allowedPortsFor, createApp } from "./http.ts";
+import { initialize } from "./boot.ts";
 import { defaultTools, freeDiskGB, launchEmulator, makeExec, patchAvdConfig } from "./sdk.ts";
 import { createSpaces } from "./spaces.ts";
 import { Sessions } from "./stream.ts";
@@ -39,11 +40,10 @@ app = createApp({
   manager,
   sessionFor: (id) => sessions.waitFor(id),
   staticDir: existsSync(dist) ? dist : undefined,
-  allowedPorts: () => [PORT, 5173],
+  allowedPorts: () => allowedPortsFor(PORT, process.env.ESPACIOS_DEV === "1"),
 });
 
-await manager.ensureFirstSpace();
-await manager.refresh();
+await initialize(manager);
 sessions.sync(manager.listSpaces());
 // Detecta emuladores que se apagan o encienden por fuera.
 setInterval(() => manager.refresh().catch(() => {}), 5000);

@@ -126,4 +126,12 @@ describe("App", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(api.deleteSpace).not.toHaveBeenCalled();
   });
+
+  it("el aviso de memoria o disco se ve en la tarjeta mientras arranca", async () => {
+    const api = fakeApi(one);
+    render(<App api={api} />);
+    await screen.findByText("Espacio 1");
+    api.push([{ ...one[0], status: "encendiendo", warning: "Queda poco disco (5.0 GB libres)." }]);
+    expect(await screen.findByText("Queda poco disco (5.0 GB libres).")).toBeInTheDocument();
+  });
 });
