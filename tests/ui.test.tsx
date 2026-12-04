@@ -280,3 +280,23 @@ describe("Sonido", () => {
     expect(btn).toHaveAttribute("title", "Este navegador no puede reproducir el audio");
   });
 });
+
+describe("Volumen", () => {
+  const on: Space[] = [{ ...one[0], status: "encendido", serial: "emulator-5554" }];
+
+  it("los botones de volumen mandan las teclas a ese espacio", async () => {
+    const api = fakeApi(on);
+    const u = userEvent.setup();
+    render(<App api={api} />);
+    await u.click(await screen.findByRole("button", { name: "Subir volumen de «Espacio 1»" }));
+    await u.click(screen.getByRole("button", { name: "Bajar volumen de «Espacio 1»" }));
+    const send = vi.mocked(api.connect).mock.results[0].value.sendAction;
+    expect(send).toHaveBeenCalledWith({ kind: "key", key: "volume_up" }, "solo-uno", "a");
+    expect(send).toHaveBeenCalledWith({ kind: "key", key: "volume_down" }, "solo-uno", "a");
+  });
+
+  it("con el espacio apagado los botones de volumen están desactivados", async () => {
+    render(<App api={fakeApi(one)} />);
+    expect(await screen.findByRole("button", { name: "Subir volumen de «Espacio 1»" })).toBeDisabled();
+  });
+});

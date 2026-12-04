@@ -17,7 +17,7 @@ export function targets(spaces: Space[], mode: Mode, selectedId: string | undefi
   return on.filter((s) => s.id === selectedId);
 }
 
-const KEYS = new Set(["back", "home", "recents", "enter", "delete"]);
+const KEYS = new Set(["back", "home", "recents", "enter", "delete", "volume_up", "volume_down"]);
 const PHASES = new Set(["down", "move", "up"]);
 const inUnit = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 1;
 

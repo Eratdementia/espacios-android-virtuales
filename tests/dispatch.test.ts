@@ -59,3 +59,11 @@ describe("dispatch", () => {
     expect(r.got).toEqual([]);
   });
 });
+
+import { validateAction as validateVolume } from "../server/dispatch.ts";
+describe("teclas de volumen", () => {
+  it("se aceptan volume_up y volume_down", () => {
+    expect(validateVolume({ kind: "key", key: "volume_up" })).toEqual({ kind: "key", key: "volume_up" });
+    expect(validateVolume({ kind: "key", key: "volume_down" })).toEqual({ kind: "key", key: "volume_down" });
+  });
+});

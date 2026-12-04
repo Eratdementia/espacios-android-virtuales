@@ -24,7 +24,7 @@ export interface Space {
   width?: number; // ancho de la tarjeta en px (WIDTH_MIN..WIDTH_MAX)
 }
 
-export type Key = "back" | "home" | "recents" | "enter" | "delete";
+export type Key = "back" | "home" | "recents" | "enter" | "delete" | "volume_up" | "volume_down";
 
 export type Action =
   | { kind: "touch"; phase: "down" | "move" | "up"; x: number; y: number } // x,y de 0 a 1

@@ -119,6 +119,8 @@ export function SpaceCard({
         <button className={btn} disabled={!on} onClick={() => onAction({ kind: "key", key: "back" })} aria-label="Atrás">◁ Atrás</button>
         <button className={btn} disabled={!on} onClick={() => onAction({ kind: "key", key: "home" })} aria-label="Inicio">○ Inicio</button>
         <button className={btn} disabled={!on} onClick={() => onAction({ kind: "key", key: "recents" })} aria-label="Recientes">□ Recientes</button>
+        <button className={btn} disabled={!on} onClick={() => onAction({ kind: "key", key: "volume_down" })} aria-label={`Bajar volumen de «${space.name}»`} title="Bajar volumen">Vol −</button>
+        <button className={btn} disabled={!on} onClick={() => onAction({ kind: "key", key: "volume_up" })} aria-label={`Subir volumen de «${space.name}»`} title="Subir volumen">Vol +</button>
       </div>
       <div className="mt-2 flex flex-wrap gap-1.5">
         {on || space.status === "encendiendo" ? (

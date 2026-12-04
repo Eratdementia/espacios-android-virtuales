@@ -1,7 +1,7 @@
 // Protocolo de scrcpy-server 3.3.3 (formato verificado contra @yume-chan/scrcpy 2.3.0).
 export const SCRCPY_VERSION = "3.3.3";
 
-export const KEYCODES = { back: 4, home: 3, recents: 187, enter: 66, delete: 67 } as const;
+export const KEYCODES = { back: 4, home: 3, recents: 187, enter: 66, delete: 67, volume_up: 24, volume_down: 25 } as const;
 
 const TYPE = { key: 0, text: 1, touch: 2, setClipboard: 9, resetVideo: 17 } as const;
 const MOTION = { down: 0, up: 1, move: 2 } as const;

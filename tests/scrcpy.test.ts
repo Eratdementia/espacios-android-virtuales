@@ -124,3 +124,9 @@ describe("audio", () => {
     expect(a).not.toContain("audio=false");
   });
 });
+
+describe("teclas de volumen", () => {
+  it("volume_up es 24 y volume_down es 25", () => {
+    expect(KEYCODES).toMatchObject({ volume_up: 24, volume_down: 25 });
+  });
+});
