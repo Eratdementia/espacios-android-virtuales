@@ -67,13 +67,30 @@ Detalles del diseño:
   - la aceleración del emulador (WHPX o Hyper-V activado en "Características de Windows").
 - Añadir pruebas de `defaultTools()` y de la lista blanca, con la plataforma simulada.
 
+### Script de instalación (decidido: va en el mismo trabajo que la versión Windows)
+
+Un amigo del usuario también lo quiere en su laptop Windows. Por eso el usuario decidió (4 de diciembre de 2026) hacer, **junto con la versión Windows**, un script de instalación de un solo doble clic. Todavía no es un `.exe`.
+
+- **`Instalar Espacios.bat`**, que conviene que llame a un `.ps1`. En la raíz del repo y debe:
+  - comprobar que la virtualización (WHPX o Hyper-V) está activa; si no, explicar en español cómo activarla y salir;
+  - instalar lo que falte: Node LTS (con `winget`) y las command-line tools del SDK de Android;
+  - con `sdkmanager`, instalar `platform-tools`, `emulator` y la imagen `system-images;android-35;google_apis_playstore;x86_64`, y aceptar las licencias;
+  - hacer `npm install` y `npm run build`;
+  - crear un acceso directo "Espacios Android" en el escritorio que abra `Abrir Espacios.bat`.
+- Tiene que poder repetirse sin romper nada: lo ya instalado se salta.
+- Avisa antes de empezar de que descargará varios GB.
+- Así la persona no necesita Git: basta con bajar el ZIP del repo (o clonarlo) y hacer doble clic.
+- Pruébalo primero en la laptop del usuario y después con el amigo.
+- `docs/instalar-windows.md` explica los mismos pasos para quien prefiera hacerlo a mano.
+- Para darle acceso al amigo: GitHub → Settings → Collaborators. El repo es privado.
+
 Hay cosas que no se pueden pasar de la Mac a Windows:
 - **Los espacios ya creados**, porque son AVD arm64. En Windows se crean de nuevo desde el panel.
 - **`node_modules`:** hay que hacer `npm install` de nuevo.
 
 ## Otros pendientes (no empezar sin que el usuario lo pida)
 
-- **Instalador o página de descarga**, para que otras personas creen sus propios espacios en su PC. El usuario lo aplazó.
+- **Instalador `.exe` con asistente** (y página de descarga), para cuando lo quieran más personas. Aplazado: sin firma digital Windows muestra "Windows protegió su PC".
 - **Botón de IA** en las tarjetas. Es una idea anotada y todavía no tiene diseño.
 - **Detalles menores del audio:**
   - el botón queda en rojo si se silencia mientras conecta;
