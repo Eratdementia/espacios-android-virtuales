@@ -151,7 +151,7 @@ describe("WebSocket de audio", () => {
       subscribeAudio(l) {
         st.listeners++;
         st.emit = l;
-        l({ type: "info", codec: "opus" });
+        l({ type: "info", codec: "raw" });
         return () => { st.listeners--; };
       },
     };
@@ -176,7 +176,7 @@ describe("WebSocket de audio", () => {
     st.emit!({ type: "data", pts: 960n, data: Uint8Array.of(1, 2, 3) });
     await three;
     expect(msgs[0].binary).toBe(false);
-    expect(JSON.parse(String(msgs[0].data))).toEqual({ type: "info", codec: "opus", sampleRate: 48000, channels: 2 });
+    expect(JSON.parse(String(msgs[0].data))).toEqual({ type: "info", codec: "raw", format: "s16le", sampleRate: 48000, channels: 2 });
     expect([...msgs[1].data]).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 7]);
     expect(msgs[2].data[0]).toBe(1);
     expect(msgs[2].data.readBigUInt64BE(1)).toBe(960n);

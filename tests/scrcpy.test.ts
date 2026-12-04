@@ -116,10 +116,16 @@ describe("audio", () => {
     expect(b.codec).toBe("error");
   });
 
-  it("serverArgs pide audio opus de la salida", () => {
+  it("AudioParser reconoce el id de PCM (\\0raw) como 'raw'", () => {
+    const p = new AudioParser();
+    p.push(Uint8Array.of(0x00, 0x72, 0x61, 0x77));
+    expect(p.codec).toBe("raw");
+  });
+
+  it("serverArgs pide audio PCM de la salida", () => {
     const a = serverArgs(1);
     expect(a).toContain("audio=true");
-    expect(a).toContain("audio_codec=opus");
+    expect(a).toContain("audio_codec=raw");
     expect(a).toContain("audio_source=output");
     expect(a).not.toContain("audio=false");
   });

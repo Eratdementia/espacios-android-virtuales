@@ -15,7 +15,7 @@ export function serverArgs(scid: number, maxSize = 1600): string[] {
     "log_level=info",
     "tunnel_forward=true",
     "audio=true",
-    "audio_codec=opus",
+    "audio_codec=raw", // PCM s16le 48 kHz estéreo: el navegador no necesita decodificador (Brave no trae AudioDecoder)
     "audio_source=output", // toda la salida de Android (verificado en el emulador con -no-audio)
     "control=true",
     "video_codec=h264",
@@ -165,7 +165,7 @@ export class AudioParser {
           this.buf = Buffer.alloc(0);
           break;
         }
-        this.codec = String.fromCharCode((id >>> 24) & 255, (id >>> 16) & 255, (id >>> 8) & 255, id & 255);
+        this.codec = String.fromCharCode((id >>> 24) & 255, (id >>> 16) & 255, (id >>> 8) & 255, id & 255).replace(/\0/g, "");
       } else {
         if (this.buf.length < 12) break;
         const size = this.buf.readUInt32BE(8);

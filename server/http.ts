@@ -234,9 +234,9 @@ export function createApp(deps: AppDeps): App {
     const unsubscribe = src.subscribeAudio((e) => {
       if (ws.readyState !== ws.OPEN) return;
       if (e.type === "end") return ws.close(1012, "reinicio");
-      if (e.type === "info") return ws.send(JSON.stringify({ type: "info", codec: e.codec, sampleRate: 48000, channels: 2 }));
+      if (e.type === "info") return ws.send(JSON.stringify({ type: "info", codec: e.codec, format: "s16le", sampleRate: 48000, channels: 2 }));
       if (e.type === "unavailable") return ws.send(JSON.stringify({ type: "unavailable" }));
-      if (ws.bufferedAmount > 500_000) return; // el navegador va atrasado: se descarta audio
+      if (ws.bufferedAmount > 400_000) return; // ~2 s de PCM atrasado: se descarta audio
       ws.send(packAudio(e));
     });
     ws.on("close", unsubscribe);

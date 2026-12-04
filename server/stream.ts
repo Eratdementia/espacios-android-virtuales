@@ -15,7 +15,7 @@ const INJECT_FAIL = /Could not inject char/;
 
 export interface VideoInfo { width: number; height: number; codec: string }
 type Listener = (p: VideoPacket | { type: "info"; info: VideoInfo } | { type: "end" }) => void;
-export type AudioEvent = { type: "info"; codec: "opus" } | { type: "unavailable" } | AudioPacket | { type: "end" };
+export type AudioEvent = { type: "info"; codec: "raw" } | { type: "unavailable" } | AudioPacket | { type: "end" };
 type AudioListener = (e: AudioEvent) => void;
 
 /** Una conexión scrcpy con un emulador: video H.264 hacia el navegador y control hacia Android. */
@@ -147,7 +147,7 @@ export class ScrcpySession implements Controller {
     const packets = this.audioParser.push(chunk);
     const codec = this.audioParser.codec;
     if (!before && codec) {
-      if (codec === "opus") this.emitAudio({ type: "info", codec: "opus" });
+      if (codec === "raw") this.emitAudio({ type: "info", codec: "raw" });
       else return this.markAudioUnavailable();
     }
     for (const p of packets) {
@@ -170,8 +170,8 @@ export class ScrcpySession implements Controller {
   subscribeAudio(l: AudioListener): () => void {
     this.audioListeners.add(l);
     if (this.audioUnavailable) l({ type: "unavailable" });
-    else if (this.audioParser.codec === "opus") {
-      l({ type: "info", codec: "opus" });
+    else if (this.audioParser.codec === "raw") {
+      l({ type: "info", codec: "raw" });
       if (this.audioConfig) l({ type: "config", data: this.audioConfig });
     }
     return () => this.audioListeners.delete(l);

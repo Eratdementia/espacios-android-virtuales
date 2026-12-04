@@ -114,19 +114,19 @@ describe("ScrcpySession.subscribeAudio", () => {
     b.writeUInt32BE(n, 8);
     return b;
   };
-  const opus = Buffer.from([0x6f, 0x70, 0x75, 0x73]);
+  const raw = Buffer.from([0x00, 0x72, 0x61, 0x77]);
 
-  it("manda info y la última config al llegar tarde, y deja de mandar al desuscribirse", () => {
+  it("PCM: manda info (raw) al llegar tarde y deja de mandar al desuscribirse", () => {
     const { s, feedAudio } = sessionWithFakeControl();
-    feedAudio(Buffer.concat([opus, aframe(1n << 63n, 19), aframe(1n, 3)]));
-    const got: string[] = [];
-    const off = s.subscribeAudio((e) => got.push(e.type));
-    expect(got).toEqual(["info", "config"]);
-    feedAudio(aframe(2n, 3));
-    expect(got).toEqual(["info", "config", "data"]);
+    feedAudio(Buffer.concat([raw, aframe(1n, 8)]));
+    const got: unknown[] = [];
+    const off = s.subscribeAudio((e) => got.push(e.type === "info" ? e : e.type));
+    expect(got).toEqual([{ type: "info", codec: "raw" }]);
+    feedAudio(aframe(2n, 8));
+    expect(got).toEqual([{ type: "info", codec: "raw" }, "data"]);
     off();
-    feedAudio(aframe(3n, 3));
-    expect(got).toHaveLength(3);
+    feedAudio(aframe(3n, 8));
+    expect(got).toHaveLength(2);
   });
 
   it("audio no disponible no cierra la sesión", () => {
