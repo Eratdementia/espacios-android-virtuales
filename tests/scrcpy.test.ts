@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { encodeKey, encodeResetVideo, encodeSetClipboard, encodeText, encodeTouch, FrameParser, KEYCODES, serverArgs, splitText } from "../server/scrcpy.ts";
+import { encodeKey, encodeResetVideo, encodeSetClipboard, encodeText, encodeTouch, FrameParser, KEYCODES, serverArgs, splitText, AudioParser } from "../server/scrcpy.ts";
 
 const hex = (u: Uint8Array) => Buffer.from(u).toString("hex");
 
@@ -46,11 +46,11 @@ describe("mensajes de control (scrcpy 3.3.3, big endian)", () => {
 });
 
 describe("serverArgs", () => {
-  it("versión, scid en hex de 8, sin audio, túnel directo", () => {
+  it("versión, scid en hex de 8, con audio, túnel directo", () => {
     const a = serverArgs(0x1a2b);
     expect(a[0]).toBe("3.3.3");
     expect(a).toContain("scid=00001a2b");
-    expect(a).toContain("audio=false");
+    expect(a).toContain("audio=true");
     expect(a).toContain("tunnel_forward=true");
     expect(a).toContain("send_device_meta=false");
   });
@@ -83,5 +83,44 @@ describe("FrameParser", () => {
       { type: "config", data: new Uint8Array([1, 2, 3]) },
       { type: "data", keyframe: true, pts: 99n, data: new Uint8Array([4, 5]) },
     ]);
+  });
+});
+
+describe("audio", () => {
+  const frame = (ptsFlags: bigint, data: Buffer) => {
+    const h = Buffer.alloc(12);
+    h.writeBigUInt64BE(ptsFlags, 0);
+    h.writeUInt32BE(data.length, 8);
+    return Buffer.concat([h, data]);
+  };
+
+  it("AudioParser lee códec, config y datos aunque lleguen troceados", () => {
+    const cfg = Buffer.from("OpusHead...........").subarray(0, 19);
+    const data = Buffer.from([1, 2, 3, 4, 5]);
+    const all = Buffer.concat([Buffer.from([0x6f, 0x70, 0x75, 0x73]), frame(1n << 63n, cfg), frame(960n, data)]);
+    const p = new AudioParser();
+    const out = [];
+    for (const b of all) out.push(...p.push(Uint8Array.of(b)));
+    expect(p.codec).toBe("opus");
+    expect(out).toHaveLength(2);
+    expect(out[0]).toEqual({ type: "config", data: new Uint8Array(cfg) });
+    expect(out[1]).toEqual({ type: "data", pts: 960n, data: new Uint8Array(data) });
+  });
+
+  it("AudioParser: id 0 es disabled y 1 es error", () => {
+    const a = new AudioParser();
+    expect(a.push(Uint8Array.of(0, 0, 0, 0, 9, 9, 9))).toEqual([]);
+    expect(a.codec).toBe("disabled");
+    const b = new AudioParser();
+    expect(b.push(Uint8Array.of(0, 0, 0, 1))).toEqual([]);
+    expect(b.codec).toBe("error");
+  });
+
+  it("serverArgs pide audio opus de la salida", () => {
+    const a = serverArgs(1);
+    expect(a).toContain("audio=true");
+    expect(a).toContain("audio_codec=opus");
+    expect(a).toContain("audio_source=output");
+    expect(a).not.toContain("audio=false");
   });
 });

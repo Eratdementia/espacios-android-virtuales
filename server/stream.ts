@@ -6,8 +6,8 @@ import type { Action } from "../shared/types.ts";
 import type { Controller } from "./dispatch.ts";
 import type { Tools } from "./sdk.ts";
 import {
-  encodeKey, encodeResetVideo, encodeSetClipboard, encodeText, encodeTouch, FrameParser, KEYCODES, serverArgs, splitText,
-  type VideoPacket,
+  AudioParser, encodeKey, encodeResetVideo, encodeSetClipboard, encodeText, encodeTouch, FrameParser, KEYCODES, serverArgs, splitText,
+  type AudioPacket, type VideoPacket,
 } from "./scrcpy.ts";
 
 const REMOTE_JAR = "/data/local/tmp/espacios-scrcpy-server.jar";
@@ -15,12 +15,19 @@ const INJECT_FAIL = /Could not inject char/;
 
 export interface VideoInfo { width: number; height: number; codec: string }
 type Listener = (p: VideoPacket | { type: "info"; info: VideoInfo } | { type: "end" }) => void;
+export type AudioEvent = { type: "info"; codec: "opus" } | { type: "unavailable" } | AudioPacket | { type: "end" };
+type AudioListener = (e: AudioEvent) => void;
 
 /** Una conexión scrcpy con un emulador: video H.264 hacia el navegador y control hacia Android. */
 export class ScrcpySession implements Controller {
   private proc?: ChildProcess;
   private video?: Socket;
   private control?: Socket;
+  private audio?: Socket;
+  private audioParser = new AudioParser();
+  private audioConfig?: Uint8Array;
+  private audioUnavailable = false;
+  private audioListeners = new Set<AudioListener>();
   private port?: number;
   private parser = new FrameParser();
   private lastConfig?: Uint8Array;
@@ -76,6 +83,11 @@ export class ScrcpySession implements Controller {
     this.video = await this.connectWithRetry();
     this.video.on("data", (chunk) => this.onVideo(chunk as Buffer));
     this.video.on("close", () => this.close("se cerró el video"));
+    // Orden de scrcpy con túnel directo: video, audio, control.
+    this.audio = await this.connectWithRetry(false);
+    this.audio.on("data", (chunk) => this.onAudio(chunk as Buffer));
+    this.audio.on("error", () => {});
+    this.audio.on("close", () => this.markAudioUnavailable()); // sin audio, video y control siguen
     this.control = await this.connectWithRetry(false);
     this.control.on("data", () => {}); // mensajes del dispositivo (portapapeles): se ignoran
     this.control.on("close", () => this.close("se cerró el control"));
@@ -128,6 +140,41 @@ export class ScrcpySession implements Controller {
       if (p.type === "data") this.gotFrame = true;
       this.emit(p);
     }
+  }
+
+  private onAudio(chunk: Buffer) {
+    const before = this.audioParser.codec;
+    const packets = this.audioParser.push(chunk);
+    const codec = this.audioParser.codec;
+    if (!before && codec) {
+      if (codec === "opus") this.emitAudio({ type: "info", codec: "opus" });
+      else return this.markAudioUnavailable();
+    }
+    for (const p of packets) {
+      if (p.type === "config") this.audioConfig = p.data;
+      this.emitAudio(p);
+    }
+  }
+
+  private markAudioUnavailable() {
+    if (this.audioUnavailable || this.closed) return;
+    this.audioUnavailable = true;
+    this.emitAudio({ type: "unavailable" });
+  }
+
+  private emitAudio(e: AudioEvent) {
+    for (const l of this.audioListeners) l(e);
+  }
+
+  /** Un oyente nuevo recibe el códec y la última configuración (o que no hay audio). */
+  subscribeAudio(l: AudioListener): () => void {
+    this.audioListeners.add(l);
+    if (this.audioUnavailable) l({ type: "unavailable" });
+    else if (this.audioParser.codec === "opus") {
+      l({ type: "info", codec: "opus" });
+      if (this.audioConfig) l({ type: "config", data: this.audioConfig });
+    }
+    return () => this.audioListeners.delete(l);
   }
 
   private emit(p: Parameters<Listener>[0]) {
@@ -194,11 +241,14 @@ export class ScrcpySession implements Controller {
     this.closed = true;
     this.closeReason = `${reason}${this.logTail.length ? " | " + this.logTail.join(" / ") : ""}`;
     this.video?.destroy();
+    this.audio?.destroy();
     this.control?.destroy();
     this.proc?.kill();
     if (this.port) this.exec(this.tools.adb, ["-s", this.serial, "forward", "--remove", `tcp:${this.port}`]).catch(() => {});
     this.emit({ type: "end" });
     this.listeners.clear();
+    this.emitAudio({ type: "end" });
+    this.audioListeners.clear();
     this.onClose?.();
   }
 

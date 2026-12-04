@@ -10,7 +10,8 @@ function sessionWithFakeControl() {
     destroy() {},
   };
   const feed = (b: Buffer) => (s as unknown as { onVideo(b: Buffer): void }).onVideo(b);
-  return { s, written, feed };
+  const feedAudio = (b: Buffer) => (s as unknown as { onAudio(b: Buffer): void }).onAudio(b);
+  return { s, written, feed, feedAudio };
 }
 
 const head = () => {
@@ -103,5 +104,52 @@ describe("Sessions: reapertura", () => {
     }
     expect(f.made).toHaveLength(3);
     vi.useRealTimers();
+  });
+});
+
+describe("ScrcpySession.subscribeAudio", () => {
+  const aframe = (ptsFlags: bigint, n: number) => {
+    const b = Buffer.alloc(12 + n);
+    b.writeBigUInt64BE(ptsFlags, 0);
+    b.writeUInt32BE(n, 8);
+    return b;
+  };
+  const opus = Buffer.from([0x6f, 0x70, 0x75, 0x73]);
+
+  it("manda info y la última config al llegar tarde, y deja de mandar al desuscribirse", () => {
+    const { s, feedAudio } = sessionWithFakeControl();
+    feedAudio(Buffer.concat([opus, aframe(1n << 63n, 19), aframe(1n, 3)]));
+    const got: string[] = [];
+    const off = s.subscribeAudio((e) => got.push(e.type));
+    expect(got).toEqual(["info", "config"]);
+    feedAudio(aframe(2n, 3));
+    expect(got).toEqual(["info", "config", "data"]);
+    off();
+    feedAudio(aframe(3n, 3));
+    expect(got).toHaveLength(3);
+  });
+
+  it("audio no disponible no cierra la sesión", () => {
+    const { s, feed, feedAudio } = sessionWithFakeControl();
+    const audio: string[] = [];
+    const video: string[] = [];
+    s.subscribeAudio((e) => audio.push(e.type));
+    s.subscribe((p) => video.push(p.type));
+    feedAudio(Buffer.from([0, 0, 0, 0]));
+    expect(audio).toEqual(["unavailable"]);
+    feed(Buffer.concat([head(), packet(true, false), packet(false, true)]));
+    expect(s.isClosed).toBe(false);
+    expect(video).toContain("data");
+    const late: string[] = [];
+    s.subscribeAudio((e) => late.push(e.type));
+    expect(late).toEqual(["unavailable"]);
+  });
+
+  it("al cerrar, avisa a los oyentes de audio con 'end'", () => {
+    const { s } = sessionWithFakeControl();
+    const got: string[] = [];
+    s.subscribeAudio((e) => got.push(e.type));
+    s.close();
+    expect(got).toContain("end");
   });
 });

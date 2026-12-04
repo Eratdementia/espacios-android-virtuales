@@ -4,8 +4,8 @@ import { extname, join, normalize, resolve, sep } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
 import type { Mode, Space, SpaceColor } from "../shared/types.ts";
 import { dispatch, targets, validateAction, type Controller } from "./dispatch.ts";
-import type { VideoPacket } from "./scrcpy.ts";
-import type { VideoInfo } from "./stream.ts";
+import type { AudioPacket, VideoPacket } from "./scrcpy.ts";
+import type { AudioEvent, VideoInfo } from "./stream.ts";
 
 export interface Manager {
   listSpaces(): Space[];
@@ -19,6 +19,8 @@ export interface Manager {
 
 export interface VideoSource extends Controller {
   subscribe(l: (p: VideoPacket | { type: "info"; info: VideoInfo } | { type: "end" }) => void): () => void;
+  /** Opcional: una fuente sin audio se anuncia como no disponible. */
+  subscribeAudio?(l: (e: AudioEvent) => void): () => void;
 }
 
 export interface AppDeps {
@@ -99,6 +101,13 @@ function packVideo(p: VideoPacket): Buffer {
   return Buffer.concat([head, p.data]);
 }
 
+function packAudio(p: AudioPacket): Buffer {
+  const head = Buffer.alloc(9);
+  head.writeUInt8(p.type === "config" ? 0 : 1, 0);
+  head.writeBigUInt64BE(p.type === "data" ? p.pts : 0n, 1);
+  return Buffer.concat([head, p.data]);
+}
+
 export type App = Server & { broadcast(msg: unknown): void };
 
 export function createApp(deps: AppDeps): App {
@@ -150,11 +159,14 @@ export function createApp(deps: AppDeps): App {
     }
     const path = new URL(req.url ?? "/", "http://x").pathname;
     const video = path.match(/^\/ws\/video\/([\w-]+)$/);
-    if (path !== "/ws" && !video) {
+    const audio = path.match(/^\/ws\/audio\/([\w-]+)$/);
+    if (path !== "/ws" && !video && !audio) {
       socket.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
       return socket.destroy();
     }
-    wss.handleUpgrade(req, socket, head, (ws) => (video ? onVideo(ws, video[1]) : onControl(ws)));
+    wss.handleUpgrade(req, socket, head, (ws) =>
+      video ? onVideo(ws, video[1]) : audio ? onAudio(ws, audio[1]) : onControl(ws),
+    );
   });
 
   function onControl(ws: WebSocket) {
@@ -204,6 +216,26 @@ export function createApp(deps: AppDeps): App {
         waitingKey = false;
       }
       ws.send(packVideo(p));
+    });
+    ws.on("close", unsubscribe);
+  }
+
+  async function onAudio(ws: WebSocket, spaceId: string) {
+    let closed = false;
+    ws.on("close", () => { closed = true; });
+    const src = await deps.sessionFor(spaceId);
+    if (closed) return; // el navegador se fue mientras se esperaba la sesión: no suscribir
+    if (!src?.subscribeAudio) {
+      ws.send(JSON.stringify({ type: "unavailable" }));
+      return ws.close();
+    }
+    const unsubscribe = src.subscribeAudio((e) => {
+      if (ws.readyState !== ws.OPEN) return;
+      if (e.type === "end") return ws.close(1012, "reinicio");
+      if (e.type === "info") return ws.send(JSON.stringify({ type: "info", codec: e.codec, sampleRate: 48000, channels: 2 }));
+      if (e.type === "unavailable") return ws.send(JSON.stringify({ type: "unavailable" }));
+      if (ws.bufferedAmount > 500_000) return; // el navegador va atrasado: se descarta audio
+      ws.send(packAudio(e));
     });
     ws.on("close", unsubscribe);
   }

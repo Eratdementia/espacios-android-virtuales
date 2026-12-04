@@ -141,6 +141,69 @@ describe("WebSocket de video", () => {
   });
 });
 
+describe("WebSocket de audio", () => {
+  type AudioL = Parameters<NonNullable<VideoSource["subscribeAudio"]>>[0];
+  function audioSource() {
+    const st = { listeners: 0, emit: undefined as undefined | AudioL };
+    source = {
+      send: async () => {},
+      subscribe: () => () => {},
+      subscribeAudio(l) {
+        st.listeners++;
+        st.emit = l;
+        l({ type: "info", codec: "opus" });
+        return () => { st.listeners--; };
+      },
+    };
+    return st;
+  }
+
+  it("con Origin ajeno se rechaza", async () => {
+    audioSource();
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/audio/a`, { origin: "http://evil.com" });
+    const code = await new Promise((r) => { ws.on("unexpected-response", (_q, res) => r(res.statusCode)); ws.on("open", () => r("abrió")); });
+    expect(code).toBe(403);
+  });
+
+  it("reenvía info y paquetes", async () => {
+    const st = audioSource();
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/audio/a`, { origin: url("") });
+    const msgs: { data: Buffer; binary: boolean }[] = [];
+    const three = new Promise<void>((r) => ws.on("message", (d, binary) => { msgs.push({ data: d as Buffer, binary }); if (msgs.length === 3) r(); }));
+    await new Promise((r) => ws.on("open", r));
+    await new Promise((r) => setTimeout(r, 20));
+    st.emit!({ type: "config", data: Uint8Array.of(7, 7) });
+    st.emit!({ type: "data", pts: 960n, data: Uint8Array.of(1, 2, 3) });
+    await three;
+    expect(msgs[0].binary).toBe(false);
+    expect(JSON.parse(String(msgs[0].data))).toEqual({ type: "info", codec: "opus", sampleRate: 48000, channels: 2 });
+    expect([...msgs[1].data]).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 7]);
+    expect(msgs[2].data[0]).toBe(1);
+    expect(msgs[2].data.readBigUInt64BE(1)).toBe(960n);
+    expect([...msgs[2].data.subarray(9)]).toEqual([1, 2, 3]);
+    ws.close();
+  });
+
+  it("al cerrar el WebSocket de audio se desuscribe", async () => {
+    const st = audioSource();
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/audio/a`, { origin: url("") });
+    await new Promise((r) => ws.on("message", r));
+    expect(st.listeners).toBe(1);
+    ws.close();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(st.listeners).toBe(0);
+  });
+
+  it("si la sesión termina, se cierra con 1012", async () => {
+    const st = audioSource();
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/audio/a`, { origin: url("") });
+    await new Promise((r) => ws.on("message", r));
+    const code = new Promise((r) => ws.on("close", (c) => r(c)));
+    st.emit!({ type: "end" });
+    expect(await code).toBe(1012);
+  });
+});
+
 describe("puertos permitidos", () => {
   it("el puerto de Vite (5173) solo se acepta en modo desarrollo", () => {
     expect(allowedPortsFor(8787, false)).toEqual([8787]);

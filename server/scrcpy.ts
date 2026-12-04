@@ -14,7 +14,9 @@ export function serverArgs(scid: number, maxSize = 1600): string[] {
     `scid=${scid.toString(16).padStart(8, "0")}`,
     "log_level=info",
     "tunnel_forward=true",
-    "audio=false",
+    "audio=true",
+    "audio_codec=opus",
+    "audio_source=output", // toda la salida de Android (verificado en el emulador con -no-audio)
     "control=true",
     "video_codec=h264",
     `max_size=${maxSize}`,
@@ -136,6 +138,43 @@ export class FrameParser {
         this.buf = this.buf.subarray(12 + size);
         if (ptsFlags & (1n << 63n)) out.push({ type: "config", data });
         else out.push({ type: "data", keyframe: (ptsFlags & (1n << 62n)) !== 0n, pts: ptsFlags & ((1n << 62n) - 1n), data });
+      }
+    }
+    return out;
+  }
+}
+
+export type AudioPacket = { type: "config"; data: Uint8Array } | { type: "data"; pts: bigint; data: Uint8Array };
+
+/** Canal de audio de scrcpy: id de códec (4 bytes; 0 = desactivado, 1 = error) y paquetes con cabecera de 12 bytes. */
+export class AudioParser {
+  private buf = Buffer.alloc(0);
+  codec?: string;
+
+  push(chunk: Uint8Array): AudioPacket[] {
+    if (this.codec === "disabled" || this.codec === "error") return [];
+    this.buf = this.buf.length ? Buffer.concat([this.buf, chunk]) : Buffer.from(chunk);
+    const out: AudioPacket[] = [];
+    for (;;) {
+      if (!this.codec) {
+        if (this.buf.length < 4) break;
+        const id = this.buf.readUInt32BE(0);
+        this.buf = this.buf.subarray(4);
+        if (id === 0 || id === 1) {
+          this.codec = id === 0 ? "disabled" : "error";
+          this.buf = Buffer.alloc(0);
+          break;
+        }
+        this.codec = String.fromCharCode((id >>> 24) & 255, (id >>> 16) & 255, (id >>> 8) & 255, id & 255);
+      } else {
+        if (this.buf.length < 12) break;
+        const size = this.buf.readUInt32BE(8);
+        if (this.buf.length < 12 + size) break;
+        const ptsFlags = this.buf.readBigUInt64BE(0);
+        const data = new Uint8Array(this.buf.subarray(12, 12 + size));
+        this.buf = this.buf.subarray(12 + size);
+        if (ptsFlags & (1n << 63n)) out.push({ type: "config", data });
+        else out.push({ type: "data", pts: ptsFlags & ((1n << 62n) - 1n), data });
       }
     }
     return out;
