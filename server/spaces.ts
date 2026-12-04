@@ -9,6 +9,7 @@ export const MIN_FREE_GB = 8;
 export const START_WARN_GB = 8;
 export const START_MIN_GB = 3;
 export const COMFORT_MAX_ON = 4;
+export const MISSES_TO_OFF = 2;
 const NAME_MAX = 40;
 
 /** Misma regla al crear y al renombrar: se recorta, no vacío, 40 como máximo. */
@@ -102,13 +103,24 @@ export function createSpaces(deps: SpacesDeps) {
   }
 
   /** Reconoce emuladores ya encendidos (por ejemplo tras reiniciar el servidor). */
+  // Una consulta a adb puede fallar de forma puntual: solo se da por apagado tras MISSES_TO_OFF fallos seguidos.
+  const misses = new Map<string, number>();
   async function refresh(): Promise<void> {
     const live = await running();
     for (const s of spaces) {
       if (busy.has(s.id)) continue;
       const serial = live.get(s.avdName);
-      if (serial && (s.status !== "encendido" || s.serial !== serial)) set(s, { status: "encendido", serial, error: undefined });
-      else if (!serial && s.status === "encendido") set(s, { status: "apagado", serial: undefined });
+      if (serial) {
+        misses.delete(s.id);
+        if (s.status !== "encendido" || s.serial !== serial) set(s, { status: "encendido", serial, error: undefined });
+      } else if (s.status === "encendido") {
+        const n = (misses.get(s.id) ?? 0) + 1;
+        if (n < MISSES_TO_OFF) misses.set(s.id, n);
+        else {
+          misses.delete(s.id);
+          set(s, { status: "apagado", serial: undefined });
+        }
+      } else misses.delete(s.id);
     }
   }
 

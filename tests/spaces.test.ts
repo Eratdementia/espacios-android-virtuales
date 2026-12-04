@@ -252,7 +252,30 @@ describe("reinicio del servidor", () => {
     await sp2.refresh();
     t.emus[0].alive = false; // murió sin que este servidor fuera su padre
     await sp2.refresh();
+    expect(sp2.listSpaces()[0].status).toBe("encendido"); // un fallo no basta
+    await sp2.refresh();
     expect(sp2.listSpaces()[0].status).toBe("apagado");
+  });
+
+  it("un fallo puntual de 'emu avd name' no lo marca apagado ni cambia su serial", async () => {
+    const t = setup();
+    const sp = createSpaces(t.deps);
+    const s = await sp.createSpace("A", "celular");
+    await sp.startSpace(s.id);
+    const exec = t.deps.exec;
+    let fails = 0;
+    t.deps.exec = async (f, args, input) => {
+      if (args.includes("avd") && args.includes("name") && fails-- > 0) throw new Error("timeout");
+      return exec(f, args, input);
+    };
+    const seen: string[] = [];
+    const sp2 = createSpaces({ ...t.deps, onChange: (x) => seen.push(x[0].status) });
+    await sp2.refresh(); // reconoce
+    fails = 1;
+    await sp2.refresh(); // falla una vez
+    await sp2.refresh(); // vuelve a verlo
+    expect(sp2.listSpaces()[0]).toMatchObject({ status: "encendido", serial: "emulator-5554" });
+    expect(seen).not.toContain("apagado");
   });
 });
 
