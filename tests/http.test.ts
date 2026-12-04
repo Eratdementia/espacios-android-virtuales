@@ -194,6 +194,16 @@ describe("WebSocket de audio", () => {
     expect(st.listeners).toBe(0);
   });
 
+  it("sin sesión (reconectando) cierra con 1012 para reintentar, no dice 'unavailable'", async () => {
+    source = undefined;
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/audio/a`, { origin: url("") });
+    const msgs: string[] = [];
+    ws.on("message", (d) => msgs.push(String(d)));
+    const code = await new Promise((r) => ws.on("close", (c) => r(c)));
+    expect(code).toBe(1012);
+    expect(msgs.join()).not.toContain("unavailable");
+  });
+
   it("si la sesión termina, se cierra con 1012", async () => {
     const st = audioSource();
     const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/audio/a`, { origin: url("") });

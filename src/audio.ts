@@ -87,7 +87,8 @@ export function startAudio(id: string, onState: (s: AudioState) => void): { stop
       if (stopped) return;
       // La sesión de scrcpy se reabre a veces: se vuelve a conectar, salvo cortes seguidos sin datos.
       failsWithoutData = gotData ? 0 : failsWithoutData + 1;
-      if (failsWithoutData >= 3) return onState("error");
+      // Margen para que el servidor reabra la sesión (reintenta cada 2 s, hasta 3 veces).
+      if (failsWithoutData >= 8) return onState("error");
       retry = setTimeout(connect, 1000);
     };
   };

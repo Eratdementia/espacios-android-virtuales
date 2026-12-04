@@ -225,7 +225,9 @@ export function createApp(deps: AppDeps): App {
     ws.on("close", () => { closed = true; });
     const src = await deps.sessionFor(spaceId);
     if (closed) return; // el navegador se fue mientras se esperaba la sesión: no suscribir
-    if (!src?.subscribeAudio) {
+    // Sin sesión ahora (p. ej. reabriéndose): 1012 para que el navegador reintente.
+    if (!src) return ws.close(1012, "sin sesión");
+    if (!src.subscribeAudio) {
       ws.send(JSON.stringify({ type: "unavailable" }));
       return ws.close();
     }
