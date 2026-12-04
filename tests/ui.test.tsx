@@ -17,6 +17,8 @@ function fakeApi(initial: Space[]) {
     startSpace: vi.fn(async () => ({})),
     stopSpace: vi.fn(async () => {}),
     deleteSpace: vi.fn(async () => {}),
+    listenAudio: vi.fn(() => ({ stop: vi.fn() })),
+    audioSupported: vi.fn(() => true),
     updateSpace: vi.fn(async (id, patch) => ({ ...initial.find((x) => x.id === id)!, ...patch })),
     connect: vi.fn((handlers) => {
       onSpaces = handlers.onSpaces;
@@ -216,5 +218,65 @@ describe("Editar espacio", () => {
     await u.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Guardar" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.getByText("Encendiendo…")).toBeInTheDocument();
+  });
+});
+
+describe("Sonido", () => {
+  const on: Space[] = [{ ...one[0], status: "encendido", serial: "emulator-5554" }];
+
+  it("una tarjeta encendida muestra Activar sonido; una apagada no", async () => {
+    render(<App api={fakeApi([...on, { ...one[0], id: "b", name: "Otro", avdName: "espacio_2" }])} />);
+    const btn = await screen.findByRole("button", { name: "Activar sonido de «Espacio 1»" });
+    expect(btn).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByRole("button", { name: "Activar sonido de «Otro»" })).not.toBeInTheDocument();
+  });
+
+  it("activar llama a listenAudio y silenciar llama a stop", async () => {
+    const api = fakeApi(on);
+    const stop = vi.fn();
+    api.listenAudio = vi.fn(() => ({ stop }));
+    const u = userEvent.setup();
+    render(<App api={api} />);
+    await u.click(await screen.findByRole("button", { name: "Activar sonido de «Espacio 1»" }));
+    expect(api.listenAudio).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(api.listenAudio).mock.calls[0][0]).toBe("a");
+    const mute = screen.getByRole("button", { name: "Silenciar «Espacio 1»" });
+    expect(mute).toHaveAttribute("aria-pressed", "true");
+    await u.click(mute);
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Activar sonido de «Espacio 1»" })).toBeInTheDocument();
+  });
+
+  it("apagar el espacio corta el audio", async () => {
+    const api = fakeApi(on);
+    const stop = vi.fn();
+    api.listenAudio = vi.fn(() => ({ stop }));
+    const u = userEvent.setup();
+    render(<App api={api} />);
+    await u.click(await screen.findByRole("button", { name: "Activar sonido de «Espacio 1»" }));
+    act(() => api.push([{ ...on[0], status: "apagado", serial: undefined }]));
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it("dos tarjetas independientes", async () => {
+    const api = fakeApi([...on, { ...on[0], id: "b", name: "Otro", avdName: "espacio_2", serial: "emulator-5556" }]);
+    const stops: Record<string, ReturnType<typeof vi.fn>> = { a: vi.fn(), b: vi.fn() };
+    api.listenAudio = vi.fn((id: string) => ({ stop: stops[id] }));
+    const u = userEvent.setup();
+    render(<App api={api} />);
+    await u.click(await screen.findByRole("button", { name: "Activar sonido de «Espacio 1»" }));
+    await u.click(screen.getByRole("button", { name: "Activar sonido de «Otro»" }));
+    await u.click(screen.getByRole("button", { name: "Silenciar «Espacio 1»" }));
+    expect(stops.a).toHaveBeenCalledTimes(1);
+    expect(stops.b).not.toHaveBeenCalled();
+  });
+
+  it("sin soporte, botón desactivado", async () => {
+    const api = fakeApi(on);
+    api.audioSupported = vi.fn(() => false);
+    render(<App api={api} />);
+    const btn = await screen.findByRole("button", { name: "Activar sonido de «Espacio 1»" });
+    expect(btn).toBeDisabled();
+    expect(btn).toHaveAttribute("title", "Este navegador no puede reproducir el audio");
   });
 });

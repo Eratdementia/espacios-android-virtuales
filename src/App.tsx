@@ -70,6 +70,8 @@ export default function App({ api = httpApi }: { api?: Api }) {
     setSpaces((x) => x.map((y) => (y.id === s.id ? { ...y, name: s.name, color: s.color, width: s.width } : y)));
   };
 
+  const audioOk = useMemo(() => api.audioSupported(), [api]);
+
   const nextName = useMemo(() => {
     let n = spaces.length + 1;
     while (spaces.some((s) => s.name === `Espacio ${n}`)) n++;
@@ -109,6 +111,8 @@ export default function App({ api = httpApi }: { api?: Api }) {
             onDelete={() => setDeleting(s)}
             onEdit={() => setEditing(s)}
             onResize={(width) => run(s.id, () => update(s.id, { width }))}
+            audioSupported={audioOk}
+            onListen={(st) => api.listenAudio(s.id, st)}
             onAction={(a) => sendAction(a, mode === "solo-uno" ? s.id : undefined)}
           />
         ))}

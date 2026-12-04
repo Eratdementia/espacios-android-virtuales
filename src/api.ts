@@ -1,5 +1,7 @@
 import type { Action, DeviceType, Mode, Space, SpaceColor } from "../shared/types.ts";
 
+import { audioSupported, startAudio, type AudioState } from "./audio.ts";
+
 export type SpacePatch = { name?: string; color?: SpaceColor; width?: number };
 
 export interface ActionResult { id: string; ok: boolean; error?: string }
@@ -16,6 +18,8 @@ export interface Api {
   stopSpace(id: string): Promise<void>;
   deleteSpace(id: string): Promise<void>;
   updateSpace(id: string, patch: SpacePatch): Promise<Space>;
+  listenAudio(id: string, onState: (s: AudioState) => void): { stop(): void };
+  audioSupported(): boolean;
   connect(h: {
     onSpaces(s: Space[]): void;
     onResult?(r: { results: ActionResult[]; error?: string }): void;
@@ -42,6 +46,8 @@ export const httpApi: Api = {
   startSpace: (id) => call("POST", `/api/spaces/${encodeURIComponent(id)}/start`),
   stopSpace: (id) => call("POST", `/api/spaces/${encodeURIComponent(id)}/stop`),
   deleteSpace: (id) => call("DELETE", `/api/spaces/${encodeURIComponent(id)}`),
+  listenAudio: startAudio,
+  audioSupported,
   updateSpace: (id, patch) => call("PATCH", `/api/spaces/${encodeURIComponent(id)}`, patch),
   connect(h) {
     let ws: WebSocket | undefined;

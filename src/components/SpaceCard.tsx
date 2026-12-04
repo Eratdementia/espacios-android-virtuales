@@ -1,6 +1,8 @@
 import { useRef, useState } from "react";
 import { WIDTH_MAX, WIDTH_MIN, type Action, type Mode, type Space } from "../../shared/types.ts";
 import { COLOR_STYLES, DEFAULT_WIDTH } from "../colors.ts";
+import type { AudioState } from "../audio.ts";
+import { AudioButton } from "./AudioButton.tsx";
 import { Screen } from "./Screen.tsx";
 
 const STATUS: Record<Space["status"], { label: string; cls: string }> = {
@@ -23,6 +25,8 @@ export function SpaceCard({
   onEdit,
   onResize,
   onAction,
+  audioSupported,
+  onListen,
 }: {
   space: Space;
   mode: Mode;
@@ -35,6 +39,8 @@ export function SpaceCard({
   onDelete: () => void;
   onEdit: () => void;
   onResize: (width: number) => void;
+  audioSupported: boolean;
+  onListen: (onState: (s: AudioState) => void) => { stop(): void };
   onAction: (a: Action) => void;
 }) {
   const st = STATUS[space.status];
@@ -89,6 +95,7 @@ export function SpaceCard({
         >
           ✏️
         </button>
+        {on && <AudioButton name={space.name} supported={audioSupported} listen={onListen} />}
         <span className="text-xs text-slate-500 dark:text-slate-400">{space.deviceType === "tablet" ? "Tablet" : "Celular"}</span>
         <span className={`rounded-full px-2 py-0.5 text-xs ${st.cls}`}>{st.label}</span>
       </div>
