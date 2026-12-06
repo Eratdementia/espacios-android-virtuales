@@ -1,32 +1,26 @@
-# React + TypeScript + Vite
+# Espacios Android
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Panel web local para crear, encender y usar varios Android virtuales ("espacios") desde el navegador,
+cada uno en su tarjeta: video en vivo, toques, teclado, botones Atrás/Inicio/Recientes, volumen y sonido.
 
-Currently, two official plugins are available:
+## Windows
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+Doble clic en **`Instalar Espacios.bat`** y luego en el acceso directo **Espacios Android** del escritorio.
+Detalles y forma manual: [docs/instalar-windows.md](docs/instalar-windows.md).
 
-## React Compiler
+## Mac (Apple Silicon)
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Doble clic en `Abrir Espacios.command` (o `npm start`). Ver [docs/spike.md](docs/spike.md).
 
-## Expanding the Oxlint configuration
+## Desarrollo
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```
+npm install
+npm test        # pruebas (Vitest)
+npx tsc -b      # tipos
+npx oxlint      # lint
+npm start       # compila y abre http://127.0.0.1:8787
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+El servidor (`server/`) usa `avdmanager`, `emulator` y `adb` del SDK de Android y `scrcpy-server` (`vendor/`).
+La interfaz está en `src/`. Diseño y planes en `docs/`.
