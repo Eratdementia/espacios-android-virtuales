@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { isSpaceColor, WIDTH_MAX, WIDTH_MIN, type DeviceType, type Space, type SpaceColor } from "../shared/types.ts";
-import { deviceProfile, SYSTEM_IMAGE, type Tools } from "./sdk.ts";
+import { deviceProfile, stopHint, SYSTEM_IMAGE, type Tools } from "./sdk.ts";
 import { isOwnAvd, loadSpaces, newAvdName, saveSpaces } from "./store.ts";
 
 export const MIN_FREE_GB = 8;
@@ -188,7 +188,7 @@ export function createSpaces(deps: SpacesDeps) {
       const notes: string[] = [];
       const onCount = spaces.filter((x) => x.status === "encendido" || x.status === "encendiendo").length + 1;
       if (onCount > COMFORT_MAX_ON)
-        notes.push(`Hay ${onCount} espacios encendidos. Con 16 GB de memoria la Mac puede ir lenta; apaga alguno si notas tirones.`);
+        notes.push(`Hay ${onCount} espacios encendidos. Con 16 GB de memoria la computadora puede ir lenta; apaga alguno si notas tirones.`);
       if (free < START_WARN_GB) notes.push(`Queda poco disco (${free.toFixed(1)} GB libres); el espacio puede crecer varios GB.`);
       const warning = notes.length ? notes.join(" ") : undefined;
       return await launchAndWait(s, warning);
@@ -270,7 +270,7 @@ export function createSpaces(deps: SpacesDeps) {
       }
       if (!ok) {
         stopping.delete(id);
-        throw new Error("No se pudo apagar el emulador. Ciérralo desde el Monitor de Actividad (qemu-system) y vuelve a intentarlo.");
+        throw new Error(`No se pudo apagar el emulador. ${stopHint()}`);
       }
     }
     procs.delete(id);
