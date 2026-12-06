@@ -42,9 +42,26 @@ Detalles técnicos que importan:
 - La captura de audio usa `audio_source=output`. Funciona aunque el emulador arranque con `-no-audio`.
 - El volumen de Android empieza bajo. Los botones Vol −/Vol + lo suben.
 
-## Lo que falta: la versión Windows (diseño propuesto, NO aprobado)
+## Estado al 6 de diciembre de 2026: versión Windows hecha (rama `windows`)
 
-El usuario quiere usar el panel en una laptop Windows Intel/AMD de 16 GB. Este diseño se propuso pero **no se aprobó**: preséntalo, ajústalo con el usuario y espera su "sí" antes de programar.
+El usuario dio autorización total para continuar sin preguntar. Se hizo en la laptop Windows
+(Ryzen 9 7940HS, 16 GB, WHPX activo):
+- `server/sdk.ts`: `defaultTools(platform, env, home)`, `systemImage()`, `toShellCommand()` / `execPlan()`
+  (lista blanca para `avdmanager.bat`), `stopHint()`, `windowsHide` en el emulador. Pruebas en `tests/sdk-platform.test.ts`.
+- `Abrir Espacios.bat` + `scripts/abrir-espacios.ps1`; `Instalar Espacios.bat` + `scripts/instalar-espacios.ps1`.
+  Los `.ps1` llevan BOM UTF-8 (PowerShell 5.1 los lee mal sin él) y `.gitattributes` fuerza CRLF.
+- `docs/instalar-windows.md` y `README.md` en español.
+- Verificado en esta PC: instalador repetido sin romper nada; «Espacio 1» creado con `avdmanager.bat`;
+  video, toques, Inicio/Recientes y el texto «canción niño»; crear y eliminar una tablet con nombre
+  `Prueba Ñandú & "x"`; Apagar; el lanzador abre el panel. `Medium_Phone_API_37.0`,
+  `espacio_prueba1` y `espacio_prueba2` siguen intactos (los dos de prueba son de la Tarea 1; se pueden borrar a mano).
+- Falta: probar el instalador en una PC limpia (la del amigo), oír el audio, y medir memoria con 2 y 3 encendidos.
+  Con 1 encendido, `qemu-system-x86_64-headless` usa unos 2,7 GB.
+- No se ha hecho `git push`.
+
+## Diseño de la versión Windows (ya implementado)
+
+El usuario quiere usar el panel en una laptop Windows Intel/AMD de 16 GB.
 
 Hoy el código solo funciona en Mac. Los puntos atados a la Mac son:
 
