@@ -57,7 +57,11 @@ El usuario dio autorización total para continuar sin preguntar. Se hizo en la l
   `espacio_prueba1` y `espacio_prueba2` siguen intactos (los dos de prueba son de la Tarea 1; se pueden borrar a mano).
 - Falta: probar el instalador en una PC limpia (la del amigo), oír el audio, y medir memoria con 2 y 3 encendidos.
   Con 1 encendido, `qemu-system-x86_64-headless` usa unos 2,7 GB.
-- No se ha hecho `git push`.
+- La rama `windows` se subió y se unió a `main` (pull request #1).
+- 12 de diciembre: `ESPACIOS_AVD_HOME` elige la carpeta de los espacios solo para el panel. En esta PC es
+  `D:\EspaciosAndroid\avd` (variable de usuario), y «Espacio 1» se movió ahí. El disco libre se mide en esa carpeta.
+  También se arreglaron los acentos de `server/sdk.ts`, que PowerShell había estropeado («CiÃ©rralo»).
+  Regla: no reescribir archivos con `Get-Content`/`Set-Content` de PowerShell 5.1; usar Node o el editor.
 
 ## Diseño de la versión Windows (ya implementado)
 

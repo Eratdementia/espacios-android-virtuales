@@ -31,6 +31,30 @@ describe("defaultTools en Windows", () => {
   });
 });
 
+describe("carpeta de los espacios (AVD)", () => {
+  const home = "C:\\Users\\ana";
+  it("ESPACIOS_AVD_HOME manda: se usa y se pasa al SDK como ANDROID_AVD_HOME", () => {
+    const t = defaultTools("win32", { ESPACIOS_AVD_HOME: "D:\\EspaciosAndroid\\avd", ANDROID_AVD_HOME: "E:\\otro" }, home);
+    expect(t.avdHome).toBe("D:\\EspaciosAndroid\\avd");
+    expect(t.env.ANDROID_AVD_HOME).toBe("D:\\EspaciosAndroid\\avd");
+  });
+  it("sin ESPACIOS_AVD_HOME respeta un ANDROID_AVD_HOME ya definido", () => {
+    const t = defaultTools("win32", { ANDROID_AVD_HOME: "E:\\avd" }, home);
+    expect(t.avdHome).toBe("E:\\avd");
+    expect(t.env.ANDROID_AVD_HOME).toBe("E:\\avd");
+  });
+  it("sin nada, ~/.android/avd y no se define ANDROID_AVD_HOME", () => {
+    const t = defaultTools("win32", {}, home);
+    expect(t.avdHome).toBe("C:\\Users\\ana\\.android\\avd");
+    expect(t.env.ANDROID_AVD_HOME).toBeUndefined();
+  });
+  it("también en Mac", () => {
+    const t = defaultTools("darwin", { ESPACIOS_AVD_HOME: "/Volumes/Datos/avd" }, "/Users/ana");
+    expect(t.avdHome).toBe("/Volumes/Datos/avd");
+    expect(t.env.ANDROID_AVD_HOME).toBe("/Volumes/Datos/avd");
+  });
+});
+
 describe("defaultTools en Mac (sin cambios)", () => {
   it("usa ~/Library/Android/sdk y avdmanager de Homebrew", () => {
     const t = defaultTools("darwin", {}, "/Users/ana");
@@ -80,6 +104,10 @@ describe("stopHint", () => {
   });
   it("Mac nombra el Monitor de Actividad", () => {
     expect(stopHint("darwin")).toMatch(/Monitor de Actividad/);
+  });
+  it("los acentos llegan bien (sin «Ã©»)", () => {
+    expect(stopHint("win32")).toMatch(/^Ciérralo /);
+    expect(stopHint("darwin")).toMatch(/^Ciérralo /);
   });
 });
 

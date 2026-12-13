@@ -50,6 +50,24 @@ Si Windows muestra «Windows protegió su PC», pulsa **Más información → Ej
 
 Si el SDK no está en `%LOCALAPPDATA%\Android\Sdk`, define la variable de entorno `ANDROID_HOME` con su ruta.
 
+## Guardar los espacios en otro disco (por ejemplo D:)
+
+Cada espacio ocupa de 4 a 8 GB. Por defecto se guardan en `C:\Users\<tú>\.android\avd`.
+Para que el panel los guarde en otra carpeta, define la variable de usuario `ESPACIOS_AVD_HOME`:
+
+```powershell
+[Environment]::SetEnvironmentVariable("ESPACIOS_AVD_HOME", "D:\EspaciosAndroid\avd", "User")
+```
+
+Luego cierra el panel y vuelve a abrirlo. Al arrancar, la consola dice `Carpeta de los espacios: …`.
+
+- Solo afecta a este panel. Android Studio y los demás AVD siguen en `C:` como siempre.
+- Los espacios que ya existían en la carpeta anterior no se mueven solos. Para mover uno, por ejemplo `espacio_1`, con el panel cerrado y el espacio apagado:
+  1. Mueve la carpeta `espacio_1.avd` a la carpeta nueva.
+  2. Mueve también `espacio_1.ini`.
+  3. En `espacio_1.ini`, cambia la línea `path=` por la ruta nueva, por ejemplo `path=D:\EspaciosAndroid\avd\espacio_1.avd`.
+- La imagen de Android (unos 2 GB, compartida por todos) sigue en el SDK, en `C:`.
+
 ## Qué esperar
 
 - La primera vez se crea «Espacio 1». Al encenderlo, Android tarda unos 30 a 60 s en arrancar.
