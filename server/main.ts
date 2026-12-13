@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { allowedPortsFor, createApp } from "./http.ts";
@@ -18,6 +18,9 @@ if (!existsSync(jar)) {
   process.exit(1);
 }
 
+mkdirSync(tools.avdHome, { recursive: true }); // puede ser una carpeta nueva en otro disco
+console.log(`Carpeta de los espacios: ${tools.avdHome}`);
+
 const sessions = new Sessions(tools, jar, exec);
 let app: ReturnType<typeof createApp> | undefined;
 
@@ -26,7 +29,7 @@ const manager = createSpaces({
   tools,
   exec,
   launch: (avd) => launchEmulator(tools, avd),
-  freeDiskGB: () => freeDiskGB(),
+  freeDiskGB: () => freeDiskGB(tools.avdHome), // el disco donde viven los espacios
   patchAvdConfig: (avd, t) => patchAvdConfig(tools.avdHome, avd, t),
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
   onChange: (spaces) => {
